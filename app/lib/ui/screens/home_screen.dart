@@ -45,6 +45,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String? _selectedTag;
   String? _selectedLang;
   String _sort = 'created';
+  String _displayMode = 'grid'; // 'grid' | 'list' | 'card'
+  bool _onlyGitHub = false;
 
   List<Bookmark> _bookmarks = const [];
   List<CollectionItem> _collections = const [];
@@ -75,6 +77,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _displayMode = widget.db.getDisplayMode();
     _reloadLocal();
     _initShareAndSync();
   }
@@ -116,19 +119,37 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _reloadLocal() {
+    final effectiveView = (_view == 'github' || _onlyGitHub) ? 'github' : _view;
     setState(() {
       _bookmarks = widget.db.queryBookmarks(
-        view: _view,
+        view: effectiveView,
         query: _query,
         collectionId: _selectedCollection,
         tag: _selectedTag,
-        githubLanguage: _view == 'github' ? _selectedLang : null,
-        sort: _view == 'github' ? _sort : 'created',
+        githubLanguage: effectiveView == 'github' ? _selectedLang : null,
+        sort: effectiveView == 'github' ? _sort : 'created',
       );
       _collections = widget.db.listCollections();
       _languages = widget.db.getGitHubLanguages();
     });
   }
+
+  void _cycleDisplayMode() {
+    HapticFeedback.selectionClick();
+    final next = switch (_displayMode) {
+      'grid' => 'list',
+      'list' => 'card',
+      _ => 'grid',
+    };
+    widget.db.setDisplayMode(next);
+    setState(() => _displayMode = next);
+  }
+
+  IconData get _displayModeIcon => switch (_displayMode) {
+        'grid' => CupertinoIcons.square_grid_2x2,
+        'list' => CupertinoIcons.list_bullet,
+        _ => CupertinoIcons.rectangle_grid_1x2,
+      };
 
   Future<void> _triggerSync() async {
     if (_syncing) return;
@@ -440,7 +461,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final items = [
       ('unread', '稍后读', CupertinoIcons.tray, CupertinoIcons.tray_fill),
       ('all', '全部', CupertinoIcons.square_stack, CupertinoIcons.square_stack_fill),
-      ('github', 'GitHub', CupertinoIcons.chevron_left_slash_chevron_right, CupertinoIcons.chevron_left_slash_chevron_right),
       ('starred', '星标', CupertinoIcons.star, CupertinoIcons.star_fill),
     ];
 
@@ -482,6 +502,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 _selectedCollection = null;
                                 _selectedTag = null;
                                 _selectedLang = null;
+                                _onlyGitHub = false;
                                 _view = key;
                               });
                               _reloadLocal();
@@ -548,36 +569,71 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildListSlivers(PrismPalette p, {required bool wide}) {
-    return CustomScrollView(
-      physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-      slivers: [
-        CupertinoSliverNavigationBar(
-          largeTitle: Text(_viewTitle),
-          backgroundColor: p.canvas.withValues(alpha: 0.85),
-          border: null,
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CupertinoButton(
-                padding: const EdgeInsets.only(right: 6),
-                onPressed: _triggerSync,
-                child: _syncing
-                    ? const CupertinoActivityIndicator(radius: 8)
-                    : Icon(CupertinoIcons.arrow_2_circlepath, size: 20, color: p.textSecondary),
+    final topPad = MediaQuery.of(context).padding.top;
+    return Column(
+      children: [
+        // Single-row pinned frosted header — title & icons strictly vertically aligned
+        ClipRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+            child: Container(
+              padding: EdgeInsets.fromLTRB(18, topPad + 6, 12, 8),
+              decoration: BoxDecoration(
+                color: p.canvas.withValues(alpha: 0.88),
               ),
-              CupertinoButton(
-                padding: EdgeInsets.zero,
-                onPressed: wide ? _showQuickSaveSheet : _showSettingsSheet,
-                child: Icon(
-                  wide ? CupertinoIcons.add_circled : CupertinoIcons.person_crop_circle,
-                  size: 23,
-                  color: p.textPrimary,
+              child: SizedBox(
+                height: 40,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _viewTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.55,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                    CupertinoButton(
+                      padding: const EdgeInsets.symmetric(horizontal: 7),
+                      minimumSize: const Size(34, 34),
+                      onPressed: _cycleDisplayMode,
+                      child: Icon(_displayModeIcon, size: 19, color: p.textSecondary),
+                    ),
+                    CupertinoButton(
+                      padding: const EdgeInsets.symmetric(horizontal: 7),
+                      minimumSize: const Size(34, 34),
+                      onPressed: _triggerSync,
+                      child: _syncing
+                          ? const CupertinoActivityIndicator(radius: 8)
+                          : Icon(CupertinoIcons.arrow_2_circlepath, size: 19, color: p.textSecondary),
+                    ),
+                    CupertinoButton(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: const Size(34, 34),
+                      onPressed: wide ? _showQuickSaveSheet : _showSettingsSheet,
+                      child: Icon(
+                        wide ? CupertinoIcons.add_circled : CupertinoIcons.person_crop_circle,
+                        size: 22,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
-        CupertinoSliverRefreshControl(onRefresh: _triggerSync),
+        Expanded(
+          child: CustomScrollView(
+            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+            slivers: [
+              CupertinoSliverRefreshControl(onRefresh: _triggerSync),
 
         // Search field + contextual pills
         SliverToBoxAdapter(
@@ -636,7 +692,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                   ),
                 ],
-                if (_view == 'github') ...[
+                if (_view == 'all' || _view == 'github' || _onlyGitHub) ...[
                   const SizedBox(height: 10),
                   SizedBox(
                     height: 32,
@@ -645,32 +701,53 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       children: [
                         _FilterPill(
                           label: '全部',
-                          selected: _selectedLang == null,
+                          selected: !_onlyGitHub && _view != 'github' && _selectedLang == null,
                           p: p,
                           onTap: () {
-                            setState(() => _selectedLang = null);
+                            setState(() {
+                              _onlyGitHub = false;
+                              _selectedLang = null;
+                              if (_view == 'github') _view = 'all';
+                            });
                             _reloadLocal();
                           },
                         ),
-                        for (final facet in _languages)
+                        _FilterPill(
+                          label: 'GitHub',
+                          selected: (_onlyGitHub || _view == 'github') && _selectedLang == null,
+                          p: p,
+                          onTap: () {
+                            setState(() {
+                              _onlyGitHub = true;
+                              _selectedLang = null;
+                            });
+                            _reloadLocal();
+                          },
+                        ),
+                        if (_onlyGitHub || _view == 'github') ...[
+                          for (final facet in _languages)
+                            _FilterPill(
+                              label: '${facet.language} ${facet.count}',
+                              selected: _selectedLang == facet.language,
+                              p: p,
+                              onTap: () {
+                                setState(() {
+                                  _onlyGitHub = true;
+                                  _selectedLang = facet.language;
+                                });
+                                _reloadLocal();
+                              },
+                            ),
                           _FilterPill(
-                            label: '${facet.language} ${facet.count}',
-                            selected: _selectedLang == facet.language,
+                            label: _sort == 'stars' ? '★ 最多' : '最新',
+                            selected: _sort == 'stars',
                             p: p,
                             onTap: () {
-                              setState(() => _selectedLang = facet.language);
+                              setState(() => _sort = _sort == 'stars' ? 'created' : 'stars');
                               _reloadLocal();
                             },
                           ),
-                        _FilterPill(
-                          label: _sort == 'stars' ? '★ 最多' : '最新',
-                          selected: _sort == 'stars',
-                          p: p,
-                          onTap: () {
-                            setState(() => _sort = _sort == 'stars' ? 'created' : 'stars');
-                            _reloadLocal();
-                          },
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -707,6 +784,71 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
           )
+        else if (_displayMode == 'grid')
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              6,
+              16,
+              wide ? 28 : MediaQuery.of(context).padding.bottom + 96,
+            ),
+            sliver: SliverGrid(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: wide ? 2 : 2,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
+                childAspectRatio: 1.04,
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (_, idx) {
+                  final bm = _bookmarks[idx];
+                  return BookmarkGridTile(
+                    bookmark: bm,
+                    isSelected: wide && _selectedBookmark?.id == bm.id,
+                    onTap: () {
+                      if (wide) {
+                        setState(() => _selectedBookmark = bm);
+                      } else {
+                        Navigator.of(context).push(
+                          CupertinoPageRoute<void>(
+                            builder: (_) => ReaderPane(
+                              bookmark: bm,
+                              db: widget.db,
+                              api: widget.api,
+                              onUpdated: (u) {
+                                widget.db.updateBookmarkLocal(u);
+                                _reloadLocal();
+                              },
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                    onToggleStar: () {
+                      widget.db.updateBookmarkLocal(bm.copyWith(isStarred: !bm.isStarred));
+                      _reloadLocal();
+                      _triggerSync();
+                      PrismToast.show(context, bm.isStarred ? '已取消星标' : '已加星标');
+                    },
+                    onToggleRead: () {
+                      widget.db.updateBookmarkLocal(bm.copyWith(isUnread: !bm.isUnread));
+                      _reloadLocal();
+                      _triggerSync();
+                    },
+                    onDelete: () {
+                      widget.db.deleteBookmarkLocal(bm.id);
+                      if (_selectedBookmark?.id == bm.id) _selectedBookmark = null;
+                      _reloadLocal();
+                      _triggerSync();
+                      PrismToast.show(context, '已删除');
+                    },
+                    onCopyUrl: () => PrismToast.show(context, '已复制链接', icon: CupertinoIcons.doc_on_doc),
+                  );
+                },
+                childCount: _bookmarks.length,
+              ),
+            ),
+          )
         else
           SliverPadding(
             padding: EdgeInsets.only(
@@ -717,23 +859,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               delegate: SliverChildBuilderDelegate(
                 (_, idx) {
                   final bm = _bookmarks[idx];
+                  final isFirst = idx == 0;
+                  final isLast = idx == _bookmarks.length - 1;
+                  final isList = _displayMode == 'list';
+                  final swipeRadius = isList
+                      ? BorderRadius.vertical(
+                          top: Radius.circular(isFirst ? 16 : 0),
+                          bottom: Radius.circular(isLast ? 16 : 0),
+                        )
+                      : BorderRadius.circular(18);
                   return Dismissible(
-                    key: ValueKey(bm.id),
+                    key: ValueKey('${bm.id}_$_displayMode'),
                     background: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+                      margin: EdgeInsets.symmetric(horizontal: 16, vertical: isList ? 0 : 5),
                       decoration: BoxDecoration(
                         color: p.success,
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: swipeRadius,
                       ),
                       alignment: Alignment.centerLeft,
                       padding: const EdgeInsets.only(left: 22),
                       child: const Icon(CupertinoIcons.checkmark_alt, color: CupertinoColors.white),
                     ),
                     secondaryBackground: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+                      margin: EdgeInsets.symmetric(horizontal: 16, vertical: isList ? 0 : 5),
                       decoration: BoxDecoration(
                         color: p.danger,
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: swipeRadius,
                       ),
                       alignment: Alignment.centerRight,
                       padding: const EdgeInsets.only(right: 22),
@@ -758,6 +909,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     },
                     child: BookmarkCardWidget(
                       bookmark: bm,
+                      compact: isList,
+                      isFirst: isFirst,
+                      isLast: isLast,
                       isSelected: wide && _selectedBookmark?.id == bm.id,
                       onTap: () {
                         if (wide) {
@@ -811,6 +965,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
           ),
+            ],
+          ),
+        ),
       ],
     );
   }

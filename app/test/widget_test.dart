@@ -51,4 +51,75 @@ void main() {
     expect(find.text('Archived'), findsOneWidget);
     expect(find.text('README 离线'), findsOneWidget);
   });
+
+  testWidgets('renders compact iOS grouped list row mode', (tester) async {
+    final bm = Bookmark(
+      id: '2',
+      url: 'https://github.com/honojs/hono',
+      domain: 'github.com',
+      type: 'github_repo',
+      title: 'honojs/hono',
+      tags: const ['edge'],
+      meta: const {'language': 'TypeScript', 'stars': 23450},
+      createdAt: 1700000000000,
+    );
+
+    await tester.pumpWidget(
+      CupertinoApp(
+        theme: buildPrismCupertinoTheme(Brightness.light),
+        home: CupertinoPageScaffold(
+          child: Center(
+            child: BookmarkCardWidget(
+              bookmark: bm,
+              compact: true,
+              isFirst: true,
+              isLast: true,
+              onTap: () {},
+              onToggleStar: () {},
+              onToggleRead: () {},
+              onDelete: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('honojs/hono'), findsOneWidget);
+    expect(find.text('TypeScript · ★ 23k · #edge'), findsOneWidget);
+  });
+
+  testWidgets('renders multi-column mini-card grid tile', (tester) async {
+    final bm = Bookmark(
+      id: '3',
+      url: 'https://github.com/honojs/hono',
+      domain: 'github.com',
+      type: 'github_repo',
+      title: 'honojs/hono',
+      description: 'Ultrafast Web framework',
+      meta: const {'language': 'TypeScript', 'stars': 23450},
+      createdAt: 1700000000000,
+    );
+
+    await tester.pumpWidget(
+      CupertinoApp(
+        theme: buildPrismCupertinoTheme(Brightness.light),
+        home: CupertinoPageScaffold(
+          child: SizedBox(
+            width: 180,
+            height: 170,
+            child: BookmarkGridTile(
+              bookmark: bm,
+              onTap: () {},
+              onToggleStar: () {},
+              onToggleRead: () {},
+              onDelete: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('honojs/hono'), findsOneWidget);
+    expect(find.text('TypeScript · ★ 23k'), findsOneWidget);
+  });
 }

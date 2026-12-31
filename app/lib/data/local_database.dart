@@ -117,6 +117,23 @@ class LocalDatabase {
     );
   }
 
+  String getDisplayMode() {
+    final rows = _db.select("SELECT value FROM kv_meta WHERE key = 'display_mode' LIMIT 1");
+    if (rows.isEmpty) return 'grid';
+    final v = rows.first['value'] as String;
+    if (v == 'list' || v == 'card' || v == 'grid') return v;
+    return 'grid';
+  }
+
+  void setDisplayMode(String mode) {
+    final safe = (mode == 'list' || mode == 'card' || mode == 'grid') ? mode : 'grid';
+    _db.execute(
+      "INSERT INTO kv_meta (key, value) VALUES ('display_mode', ?) "
+      "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      [safe],
+    );
+  }
+
   // --- FTS5 Indexing ---
   void _upsertFts(Bookmark bm, {String? snapshotExcerpt}) {
     var excerpt = snapshotExcerpt;

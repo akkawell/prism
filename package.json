@@ -1,0 +1,12 @@
+{
+  "name": "prism-workspace",
+  "private": true,
+  "packageManager": "pnpm@11.5.1",
+  "scripts": {
+    "dev": "sh -c 'if [ ! -f web/dist/index.html ]; then pnpm --filter prism-web build; fi && pnpm --filter prism-server db:migrate:local && pnpm --filter prism-server dev'",
+    "build": "pnpm --filter prism-web build && pnpm --filter prism-server typecheck",
+    "test": "pnpm --filter prism-server test",
+    "db:migrate:local": "pnpm --filter prism-server db:migrate:local",
+    "deploy": "pnpm --filter prism-web build && pnpm --filter prism-server deploy"
+  }
+}

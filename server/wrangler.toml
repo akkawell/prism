@@ -1,0 +1,30 @@
+name = "prism"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+routes = [
+  { pattern = "prism.photon.fun", custom_domain = true }
+]
+
+[vars]
+GOOGLE_CLIENT_IDS = "895746307504-adsuu5mj9sfmap0ai0tmre1jq161mfil.apps.googleusercontent.com,895746307504-phaj6jm9iafom6nrd8l0ftahmji6lb2n.apps.googleusercontent.com"
+
+[assets]
+directory = "../web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "prism"
+database_id = "47d73016-6520-473c-8fba-d008f9e6b353"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "prism"
+
+[triggers]
+crons = ["*/5 * * * *", "0 3 * * SUN"]

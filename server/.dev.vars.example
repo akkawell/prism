@@ -1,0 +1,13 @@
+# Copy to .dev.vars for local development, or configure via `wrangler secret put` in production
+JWT_SECRET=replace-with-a-random-32-byte-secret-string
+DEV_AUTH_BYPASS=true
+
+# Comma-separated OAuth client IDs (e.g. iOS, Android, Web client IDs)
+GOOGLE_CLIENT_IDS=895746307504-adsuu5mj9sfmap0ai0tmre1jq161mfil.apps.googleusercontent.com,895746307504-phaj6jm9iafom6nrd8l0ftahmji6lb2n.apps.googleusercontent.com
+APPLE_CLIENT_IDS=
+
+# Optional comma-separated email whitelist (empty = allow all signed-in users)
+ALLOWED_EMAILS=
+
+# Optional zero-scope GitHub Fine-grained PAT to raise API limit from 60/hr to 5000/hr
+GITHUB_TOKEN=

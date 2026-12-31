@@ -1,0 +1,26 @@
+{
+  "name": "prism-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8787",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply prism --local",
+    "db:migrate:remote": "wrangler d1 migrations apply prism --remote"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "hono": "^4.10.0",
+    "jose": "^6.1.0",
+    "linkedom": "^0.18.12"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250901.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0",
+    "wrangler": "^4.175.0"
+  }
+}

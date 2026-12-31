@@ -32,6 +32,8 @@ interface CollectionMutation {
   action: 'upsert' | 'delete';
   name?: string;
   icon?: string | null;
+  color?: string | null;
+  rule?: Record<string, unknown> | null;
   sortOrder?: number;
   createdAt?: number;
 }
@@ -72,22 +74,25 @@ syncRoutes.post('/', async (c) => {
       .bind(col.id, user.id)
       .first<{ id: string }>();
 
+    const ruleJson = col.rule ? JSON.stringify(col.rule) : null;
     if (existing) {
       await c.env.DB.prepare(
-        'UPDATE collections SET name = ?, icon = ?, sort_order = ?, deleted_at = NULL, server_updated_at = ? WHERE id = ? AND user_id = ?'
+        'UPDATE collections SET name = ?, icon = ?, color = ?, rule_json = ?, sort_order = ?, deleted_at = NULL, server_updated_at = ? WHERE id = ? AND user_id = ?'
       )
-        .bind(col.name.trim().slice(0, 60), col.icon ?? null, col.sortOrder ?? 0, serverUpdatedAt, col.id, user.id)
+        .bind(col.name.trim().slice(0, 60), col.icon ?? null, col.color ?? null, ruleJson, col.sortOrder ?? 0, serverUpdatedAt, col.id, user.id)
         .run();
     } else {
       await c.env.DB.prepare(
-        `INSERT INTO collections (id, user_id, name, icon, sort_order, created_at, server_updated_at, deleted_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`
+        `INSERT INTO collections (id, user_id, name, icon, color, rule_json, sort_order, created_at, server_updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
       )
         .bind(
           col.id,
           user.id,
           col.name.trim().slice(0, 60),
           col.icon ?? null,
+          col.color ?? null,
+          ruleJson,
           col.sortOrder ?? 0,
           col.createdAt ?? Date.now(),
           serverUpdatedAt
@@ -256,7 +261,7 @@ syncRoutes.post('/', async (c) => {
       .bind(user.id, cursor, limit)
       .all<BookmarkRow>(),
     c.env.DB.prepare(
-      `SELECT id, name, icon, sort_order, created_at, server_updated_at, deleted_at
+      `SELECT id, name, icon, color, rule_json, sort_order, created_at, server_updated_at, deleted_at
        FROM collections
        WHERE user_id = ? AND server_updated_at > ?
        ORDER BY server_updated_at ASC`
@@ -266,6 +271,8 @@ syncRoutes.post('/', async (c) => {
         id: string;
         name: string;
         icon: string | null;
+        color: string | null;
+        rule_json: string | null;
         sort_order: number;
         created_at: number;
         server_updated_at: number;
@@ -308,6 +315,8 @@ syncRoutes.post('/', async (c) => {
       id: r.id,
       name: r.name,
       icon: r.icon,
+      color: r.color,
+      rule: r.rule_json ? safeJsonParse(r.rule_json, null) : null,
       sortOrder: r.sort_order,
       createdAt: r.created_at,
       serverUpdatedAt: r.server_updated_at,

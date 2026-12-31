@@ -36,9 +36,11 @@ class MockD1Statement {
 
 export function createTestD1(): D1Database {
   const db = new DatabaseSync(':memory:');
-  const migrationPath = path.resolve(__dirname, '../migrations/0001_init.sql');
-  const sql = fs.readFileSync(migrationPath, 'utf8');
-  db.exec(sql);
+  const migDir = path.resolve(__dirname, '../migrations');
+  const files = fs.readdirSync(migDir).filter((f) => f.endsWith('.sql')).sort();
+  for (const file of files) {
+    db.exec(fs.readFileSync(path.join(migDir, file), 'utf8'));
+  }
 
   return {
     prepare(query: string) {

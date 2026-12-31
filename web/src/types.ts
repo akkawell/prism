@@ -41,6 +41,9 @@ export interface Bookmark {
   title: string;
   description: string;
   note: string;
+  aiSummary?: string;
+  aiTags?: string[];
+  aiStatus?: 'none' | 'pending' | 'ok' | 'failed' | 'skipped';
   collectionId: string | null;
   tags: string[];
   meta: BookmarkMeta;
@@ -57,10 +60,19 @@ export interface Bookmark {
   deletedAt: number | null;
 }
 
+export interface CollectionRule {
+  types?: BookmarkType[];
+  tags?: string[];
+  languages?: string[];
+  excludeArchived?: boolean;
+}
+
 export interface CollectionItem {
   id: string;
   name: string;
   icon: string | null;
+  color?: string | null;
+  rule?: CollectionRule | null;
   sortOrder: number;
   count: number;
 }

@@ -9,6 +9,12 @@ routes = [
 
 [vars]
 GOOGLE_CLIENT_IDS = "895746307504-adsuu5mj9sfmap0ai0tmre1jq161mfil.apps.googleusercontent.com,895746307504-phaj6jm9iafom6nrd8l0ftahmji6lb2n.apps.googleusercontent.com"
+AI_MODEL = "@cf/qwen/qwen3-30b-a3b-fp8"
+AI_FALLBACK_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8"
+AI_DAILY_LIMIT = "30"
+
+[ai]
+binding = "AI"
 
 [assets]
 directory = "../web/dist"

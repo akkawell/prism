@@ -141,4 +141,14 @@ export const api = {
       body: form,
     });
   },
+
+  getAiUsage: () =>
+    apiFetch<{ used: number; limit: number; remaining: number; enabled: boolean; model: string }>(
+      '/api/ai/usage'
+    ),
+
+  triggerAiBackfill: () =>
+    apiFetch<{ queued: number; immediate: number }>('/api/ai/backfill', {
+      method: 'POST',
+    }),
 };

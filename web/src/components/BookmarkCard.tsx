@@ -192,9 +192,9 @@ export function BookmarkCard({
             </button>
           </h3>
 
-          {bookmark.description && (
+          {(bookmark.aiSummary || bookmark.description) && (
             <p className="mt-1 line-clamp-2 text-[13.5px] leading-relaxed text-[#5a5a66]">
-              {bookmark.description}
+              {bookmark.aiSummary || bookmark.description}
             </p>
           )}
 
@@ -224,6 +224,7 @@ export function BookmarkCard({
           {/* Tier 3: Unified quiet metadata + tags */}
           {(bookmark.type === 'github_repo' ||
             bookmark.tags.length > 0 ||
+            (bookmark.aiTags && bookmark.aiTags.length > 0) ||
             (meta.topics && meta.topics.length > 0)) && (
             <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
               {bookmark.type === 'github_repo' && meta.language && (
@@ -247,7 +248,7 @@ export function BookmarkCard({
               {bookmark.type === 'github_repo' && meta.pushedAt && (
                 <span className="text-[#8e8e98]">更新于 {formatRelative(meta.pushedAt)}</span>
               )}
-              {bookmark.tags.map((tag) => (
+              {Array.from(new Set([...bookmark.tags, ...(bookmark.aiTags ?? [])])).map((tag) => (
                 <button
                   key={tag}
                   type="button"

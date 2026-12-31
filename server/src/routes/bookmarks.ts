@@ -7,6 +7,7 @@ import { nextUserServerTimestamp } from '../utils/clock';
 import { deleteBookmarkFts, toSafeFtsQuery, upsertBookmarkFts } from '../utils/fts';
 import { gunzipToText } from '../utils/gzip';
 import { sha256Hex, uuidv7 } from '../utils/id';
+import { parseSearchIntent } from '../utils/intent';
 import { normalizeTagList, safeJsonParse, syncBookmarkTags } from '../utils/tags';
 import { deriveTitleFromUrl, extractUrlFromInput, normalizeBookmarkUrl } from '../utils/url';
 
@@ -171,7 +172,9 @@ bookmarkRoutes.post('/quick', async (c) => {
 
 bookmarkRoutes.get('/', async (c) => {
   const user = c.get('user');
-  const q = (c.req.query('q') ?? '').trim();
+  const rawQ = (c.req.query('q') ?? '').trim();
+  const intent = parseSearchIntent(rawQ);
+  const q = intent.query;
   const view = c.req.query('view') ?? 'all';
   const type = c.req.query('type') ?? '';
   const language = c.req.query('language') ?? '';
@@ -184,6 +187,11 @@ bookmarkRoutes.get('/', async (c) => {
 
   const conditions: string[] = ['b.user_id = ?', 'b.deleted_at IS NULL'];
   const params: unknown[] = [user.id];
+
+  if (!type && intent.types?.length) {
+    conditions.push(`b.type IN (${intent.types.map(() => '?').join(',')})`);
+    params.push(...intent.types);
+  }
 
   let joinFts = false;
   if (q) {
@@ -230,13 +238,13 @@ bookmarkRoutes.get('/', async (c) => {
 
   if (tag) {
     conditions.push(
-      `EXISTS (
+      `(EXISTS (
          SELECT 1 FROM bookmark_tags bt
          JOIN tags t ON t.id = bt.tag_id
          WHERE bt.bookmark_id = b.id AND t.user_id = ? AND t.name = ? AND t.deleted_at IS NULL
-       )`
+       ) OR b.ai_tags_json LIKE ?)`
     );
-    params.push(user.id, tag);
+    params.push(user.id, tag, `%"${tag}"%`);
   }
 
   let orderBy = 'b.created_at DESC';
@@ -410,6 +418,8 @@ bookmarkRoutes.patch('/:id', async (c) => {
     note: nextNote,
     domain: existing.domain,
     tags: nextTags,
+    aiTags: safeJsonParse<string[]>(existing.ai_tags_json, []),
+    aiSummary: existing.ai_summary ?? '',
     topics: Array.isArray(meta.topics) ? (meta.topics as string[]) : [],
   });
 

@@ -1,6 +1,7 @@
 export interface Env {
   DB: D1Database;
   BUCKET: R2Bucket;
+  AI?: Ai;
   ASSETS?: Fetcher;
   JWT_SECRET: string;
   DEV_AUTH_BYPASS?: string;
@@ -8,6 +9,11 @@ export interface Env {
   APPLE_CLIENT_IDS?: string;
   ALLOWED_EMAILS?: string;
   GITHUB_TOKEN?: string;
+  AI_MODEL?: string;
+  AI_FALLBACK_MODEL?: string;
+  AI_DAILY_LIMIT?: string;
+  AI_BASE_URL?: string;
+  AI_API_KEY?: string;
 }
 
 export interface AuthUser {

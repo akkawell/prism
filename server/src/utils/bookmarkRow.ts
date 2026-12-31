@@ -1,6 +1,13 @@
 import { safeJsonParse } from './tags';
 import type { BookmarkType } from './url';
 
+export interface CollectionRule {
+  types?: BookmarkType[];
+  tags?: string[];
+  languages?: string[];
+  excludeArchived?: boolean;
+}
+
 export interface BookmarkRow {
   id: string;
   user_id: string;
@@ -12,6 +19,9 @@ export interface BookmarkRow {
   title: string;
   description: string;
   note: string;
+  ai_summary?: string;
+  ai_tags_json?: string;
+  ai_status?: 'none' | 'pending' | 'ok' | 'failed' | 'skipped';
   collection_id: string | null;
   tags_json: string;
   meta_json: string;
@@ -38,6 +48,9 @@ export interface BookmarkDto {
   title: string;
   description: string;
   note: string;
+  aiSummary: string;
+  aiTags: string[];
+  aiStatus: 'none' | 'pending' | 'ok' | 'failed' | 'skipped';
   collectionId: string | null;
   tags: string[];
   meta: Record<string, unknown>;
@@ -64,6 +77,9 @@ export function serializeBookmark(row: BookmarkRow): BookmarkDto {
     title: row.title,
     description: row.description,
     note: row.note,
+    aiSummary: row.ai_summary ?? '',
+    aiTags: safeJsonParse<string[]>(row.ai_tags_json, []),
+    aiStatus: row.ai_status ?? 'none',
     collectionId: row.collection_id,
     tags: safeJsonParse<string[]>(row.tags_json, []),
     meta: safeJsonParse<Record<string, unknown>>(row.meta_json, {}),

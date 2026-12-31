@@ -1,5 +1,40 @@
 import 'dart:convert';
 
+class CollectionRule {
+  const CollectionRule({
+    this.types = const [],
+    this.tags = const [],
+    this.languages = const [],
+    this.excludeArchived = false,
+  });
+
+  final List<String> types;
+  final List<String> tags;
+  final List<String> languages;
+  final bool excludeArchived;
+
+  bool get isEmpty =>
+      types.isEmpty && tags.isEmpty && languages.isEmpty && !excludeArchived;
+
+  factory CollectionRule.fromJson(Map<String, dynamic> json) {
+    return CollectionRule(
+      types: (json['types'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
+      tags: (json['tags'] as List<dynamic>?)?.map((e) => e.toString().toLowerCase()).toList() ??
+          const [],
+      languages: (json['languages'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
+          const [],
+      excludeArchived: json['excludeArchived'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        if (types.isNotEmpty) 'types': types,
+        if (tags.isNotEmpty) 'tags': tags,
+        if (languages.isNotEmpty) 'languages': languages,
+        if (excludeArchived) 'excludeArchived': true,
+      };
+}
+
 class Bookmark {
   const Bookmark({
     required this.id,
@@ -10,6 +45,9 @@ class Bookmark {
     required this.title,
     this.description = '',
     this.note = '',
+    this.aiSummary = '',
+    this.aiTags = const [],
+    this.aiStatus = 'none',
     this.collectionId,
     this.tags = const [],
     this.meta = const {},
@@ -34,6 +72,9 @@ class Bookmark {
   final String title;
   final String description;
   final String note;
+  final String aiSummary;
+  final List<String> aiTags;
+  final String aiStatus;
   final String? collectionId;
   final List<String> tags;
   final Map<String, dynamic> meta;
@@ -50,6 +91,8 @@ class Bookmark {
   final int? deletedAt;
 
   bool get isGitHub => type.startsWith('github_');
+  String get displaySummary => aiSummary.isNotEmpty ? aiSummary : description;
+  List<String> get allTags => {...tags, ...aiTags}.toList();
   String? get githubLanguage => meta['language'] as String?;
   String? get githubLanguageColor => meta['languageColor'] as String?;
   int? get githubStars => (meta['stars'] as num?)?.toInt();
@@ -68,6 +111,9 @@ class Bookmark {
     String? title,
     String? description,
     String? note,
+    String? aiSummary,
+    List<String>? aiTags,
+    String? aiStatus,
     String? collectionId,
     bool clearCollection = false,
     List<String>? tags,
@@ -88,6 +134,9 @@ class Bookmark {
       title: title ?? this.title,
       description: description ?? this.description,
       note: note ?? this.note,
+      aiSummary: aiSummary ?? this.aiSummary,
+      aiTags: aiTags ?? this.aiTags,
+      aiStatus: aiStatus ?? this.aiStatus,
       collectionId: clearCollection ? null : (collectionId ?? this.collectionId),
       tags: tags ?? this.tags,
       meta: meta,
@@ -106,14 +155,15 @@ class Bookmark {
   }
 
   factory Bookmark.fromJson(Map<String, dynamic> json) {
-    final rawTags = json['tags'];
-    final tags = rawTags is List
-        ? rawTags.map((e) => e.toString()).toList()
-        : (json['tags_json'] is String
-            ? (jsonDecode(json['tags_json'] as String) as List<dynamic>)
-                .map((e) => e.toString())
-                .toList()
-            : <String>[]);
+    List<String> parseStringList(dynamic direct, dynamic jsonStr) {
+      if (direct is List) return direct.map((e) => e.toString()).toList();
+      if (jsonStr is String && jsonStr.isNotEmpty) {
+        try {
+          return (jsonDecode(jsonStr) as List<dynamic>).map((e) => e.toString()).toList();
+        } catch (_) {}
+      }
+      return const [];
+    }
 
     final rawMeta = json['meta'];
     final meta = rawMeta is Map<String, dynamic>
@@ -131,8 +181,11 @@ class Bookmark {
       title: (json['title'] as String?) ?? '',
       description: (json['description'] as String?) ?? '',
       note: (json['note'] as String?) ?? '',
+      aiSummary: (json['aiSummary'] as String?) ?? (json['ai_summary'] as String?) ?? '',
+      aiTags: parseStringList(json['aiTags'], json['ai_tags_json']),
+      aiStatus: (json['aiStatus'] as String?) ?? (json['ai_status'] as String?) ?? 'none',
       collectionId: json['collectionId'] as String? ?? json['collection_id'] as String?,
-      tags: tags,
+      tags: parseStringList(json['tags'], json['tags_json']),
       meta: meta,
       faviconUrl: json['faviconUrl'] as String? ?? json['favicon_url'] as String?,
       coverUrl: json['coverUrl'] as String? ?? json['cover_url'] as String?,
@@ -173,6 +226,8 @@ class CollectionItem {
     required this.id,
     required this.name,
     this.icon,
+    this.color,
+    this.rule,
     this.sortOrder = 0,
     this.count = 0,
     this.createdAt = 0,
@@ -183,17 +238,35 @@ class CollectionItem {
   final String id;
   final String name;
   final String? icon;
+  final String? color;
+  final CollectionRule? rule;
   final int sortOrder;
   final int count;
   final int createdAt;
   final int serverUpdatedAt;
   final int? deletedAt;
 
+  bool get isSmart => rule != null && !rule!.isEmpty;
+
   factory CollectionItem.fromJson(Map<String, dynamic> json) {
+    CollectionRule? parsedRule;
+    final rawRule = json['rule'];
+    if (rawRule is Map<String, dynamic>) {
+      parsedRule = CollectionRule.fromJson(rawRule);
+    } else if (json['rule_json'] is String && (json['rule_json'] as String).isNotEmpty) {
+      try {
+        parsedRule = CollectionRule.fromJson(
+          Map<String, dynamic>.from(jsonDecode(json['rule_json'] as String) as Map),
+        );
+      } catch (_) {}
+    }
+
     return CollectionItem(
       id: json['id'] as String,
       name: (json['name'] as String?) ?? '',
       icon: json['icon'] as String?,
+      color: json['color'] as String?,
+      rule: (parsedRule != null && !parsedRule.isEmpty) ? parsedRule : null,
       sortOrder: (json['sortOrder'] as num?)?.toInt() ?? (json['sort_order'] as num?)?.toInt() ?? 0,
       count: (json['count'] as num?)?.toInt() ?? 0,
       createdAt: (json['createdAt'] as num?)?.toInt() ?? (json['created_at'] as num?)?.toInt() ?? 0,
@@ -202,6 +275,19 @@ class CollectionItem {
           0,
       deletedAt: (json['deletedAt'] as num?)?.toInt() ?? (json['deleted_at'] as num?)?.toInt(),
     );
+  }
+
+  Map<String, dynamic> toSyncMutation({String action = 'upsert'}) {
+    return {
+      'id': id,
+      'action': action,
+      'name': name,
+      'icon': icon,
+      'color': color,
+      'rule': rule?.toJson(),
+      'sortOrder': sortOrder,
+      'createdAt': createdAt,
+    };
   }
 }
 

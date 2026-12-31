@@ -184,4 +184,12 @@ class ApiService {
   Future<Map<String, dynamic>> importGitHubStars(String username) {
     return _request('POST', '/api/github/import-stars', body: {'username': username});
   }
+
+  Future<Map<String, dynamic>> getAiUsage() {
+    return _request('GET', '/api/ai/usage');
+  }
+
+  Future<Map<String, dynamic>> triggerAiBackfill() {
+    return _request('POST', '/api/ai/backfill');
+  }
 }

@@ -39,9 +39,9 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
-  String _view = 'all';
+  String _tab = 'all'; // 'all' | 'collections' | 'starred'
+  CollectionItem? _activeCollection;
   String _query = '';
-  String? _selectedCollection;
   String? _selectedTag;
   String? _selectedLang;
   String _sort = 'created';
@@ -57,21 +57,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   final _searchCtrl = TextEditingController();
 
-  String get _viewTitle => switch (_view) {
-        'unread' => '稍后读',
-        'github' => 'GitHub',
-        'starred' => '星标',
-        'untagged' => '待整理',
-        _ => _selectedTag != null
-            ? '#$_selectedTag'
-            : (_selectedCollection != null
-                ? (_collections
-                        .where((c) => c.id == _selectedCollection)
-                        .map((c) => c.name)
-                        .firstOrNull ??
-                    '合集')
-                : '全部书签'),
-      };
+  String get _headerTitle {
+    if (_activeCollection != null) return _activeCollection!.name;
+    if (_selectedTag != null) return '#$_selectedTag';
+    return switch (_tab) {
+      'collections' => '合集',
+      'starred' => '星标',
+      _ => '全部',
+    };
+  }
 
   @override
   void initState() {
@@ -119,17 +113,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _reloadLocal() {
-    final effectiveView = (_view == 'github' || _onlyGitHub) ? 'github' : _view;
+    final activeCol = _activeCollection;
+    final view = activeCol != null
+        ? 'all'
+        : (_onlyGitHub ? 'github' : (_tab == 'starred' ? 'starred' : 'all'));
+
     setState(() {
-      _bookmarks = widget.db.queryBookmarks(
-        view: effectiveView,
-        query: _query,
-        collectionId: _selectedCollection,
-        tag: _selectedTag,
-        githubLanguage: effectiveView == 'github' ? _selectedLang : null,
-        sort: effectiveView == 'github' ? _sort : 'created',
-      );
       _collections = widget.db.listCollections();
+      if (activeCol != null) {
+        final refreshed = _collections.where((c) => c.id == activeCol.id).firstOrNull;
+        _activeCollection = refreshed;
+      }
+      _bookmarks = widget.db.queryBookmarks(
+        view: view,
+        query: _query,
+        collectionId: activeCol != null && !activeCol.isSmart ? activeCol.id : null,
+        rule: activeCol?.rule,
+        tag: _selectedTag,
+        githubLanguage: _onlyGitHub ? _selectedLang : null,
+        sort: _onlyGitHub ? _sort : 'created',
+      );
       _languages = widget.db.getGitHubLanguages();
     });
   }
@@ -158,6 +161,189 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (mounted) _reloadLocal();
     });
     if (mounted) setState(() => _syncing = false);
+  }
+
+  void _createPresetCollections() {
+    HapticFeedback.lightImpact();
+    const presets = [
+      ('AI 项目', '🤖', CollectionRule(types: ['github_repo'], tags: ['ai', 'llm', 'agent'])),
+      ('TTS 文章', '🎙️', CollectionRule(types: ['article'], tags: ['tts', 'voice', 'audio'])),
+      ('GitHub 开源', '📦', CollectionRule(types: ['github_repo'])),
+      ('精选文章', '📄', CollectionRule(types: ['article'])),
+    ];
+    for (final (name, icon, rule) in presets) {
+      widget.db.saveCollectionLocal(name: name, icon: icon, rule: rule);
+    }
+    _reloadLocal();
+    _triggerSync();
+  }
+
+  void _showNewCollectionSheet() {
+    HapticFeedback.lightImpact();
+    final nameCtrl = TextEditingController();
+    final iconCtrl = TextEditingController(text: '🗂️');
+    final tagsCtrl = TextEditingController();
+    String selectedType = 'all';
+    bool excludeArchived = false;
+
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final p = PrismPalette.of(ctx);
+          return Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            child: ClipRRect(
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                child: Container(
+                  padding: EdgeInsets.fromLTRB(20, 12, 20, MediaQuery.of(ctx).padding.bottom + 22),
+                  decoration: BoxDecoration(
+                    color: p.surface.withValues(alpha: 0.96),
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: p.border,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        '新建合集',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: p.textPrimary),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 56,
+                            child: CupertinoTextField(
+                              controller: iconCtrl,
+                              textAlign: TextAlign.center,
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                              decoration: BoxDecoration(
+                                color: p.surfaceSecondary,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              style: const TextStyle(fontSize: 20),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: CupertinoTextField(
+                              controller: nameCtrl,
+                              autofocus: true,
+                              placeholder: '合集名称（如 AI 项目 / TTS 文章）',
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                              decoration: BoxDecoration(
+                                color: p.surfaceSecondary,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              style: TextStyle(fontSize: 15, color: p.textPrimary),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        '自动收录规则（可选，留空则为手动合集）',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: p.textSecondary),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 32,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          children: [
+                            for (final (key, label) in const [
+                              ('all', '不限形态'),
+                              ('article', '仅文章'),
+                              ('github_repo', '仅 GitHub 项目'),
+                              ('github_code', '仅代码'),
+                            ])
+                              _FilterPill(
+                                label: label,
+                                selected: selectedType == key,
+                                p: p,
+                                onTap: () => setSheetState(() => selectedType = key),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      CupertinoTextField(
+                        controller: tagsCtrl,
+                        placeholder: '包含主题标签（如 ai, llm 或 tts）',
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                        decoration: BoxDecoration(
+                          color: p.surfaceSecondary,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        style: TextStyle(fontSize: 14, color: p.textPrimary),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('排除已归档 (Archived) 仓库', style: TextStyle(fontSize: 13.5, color: p.textSecondary)),
+                          CupertinoSwitch(
+                            value: excludeArchived,
+                            activeTrackColor: p.accent,
+                            onChanged: (v) => setSheetState(() => excludeArchived = v),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      CupertinoButton(
+                        color: p.accent,
+                        borderRadius: BorderRadius.circular(14),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        onPressed: () {
+                          final name = nameCtrl.text.trim();
+                          if (name.isEmpty) return;
+                          final tags = tagsCtrl.text
+                              .split(RegExp(r'[,，\s]+'))
+                              .map((s) => s.trim().toLowerCase())
+                              .where((s) => s.isNotEmpty)
+                              .toList();
+                          final rule = CollectionRule(
+                            types: selectedType == 'all' ? const [] : [selectedType],
+                            tags: tags,
+                            excludeArchived: excludeArchived,
+                          );
+                          widget.db.saveCollectionLocal(
+                            name: name,
+                            icon: iconCtrl.text.trim().isNotEmpty ? iconCtrl.text.trim() : '🗂️',
+                            rule: rule.isEmpty ? null : rule,
+                          );
+                          Navigator.pop(ctx);
+                          _reloadLocal();
+                          _triggerSync();
+                        },
+                        child: const Text(
+                          '创建合集',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: CupertinoColors.white),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   void _showQuickSaveSheet({String? prefill}) {
@@ -235,7 +421,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     CupertinoTextField(
                       controller: tagsCtrl,
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                      placeholder: '标签（空格或逗号分隔）',
+                      placeholder: '标签（可留空，后台 AI 会自动归类）',
                       prefix: Padding(
                         padding: const EdgeInsets.only(left: 12),
                         child: Icon(CupertinoIcons.number, size: 15, color: p.textTertiary),
@@ -276,13 +462,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             rawInput: inputCtrl.text,
                             note: noteCtrl.text,
                             tags: tags,
-                            collectionId: _selectedCollection,
+                            collectionId: _activeCollection != null && !_activeCollection!.isSmart
+                                ? _activeCollection!.id
+                                : null,
                           );
                           Navigator.pop(ctx);
                           setState(() => _clipboardUrl = null);
                           _reloadLocal();
                           _triggerSync();
-                          PrismToast.show(context, '已收藏，正在同步云端', icon: CupertinoIcons.checkmark_alt);
+                          PrismToast.show(context, '已收藏，AI 正在归类', icon: CupertinoIcons.sparkles);
                         } catch (e) {
                           PrismToast.show(context, e.toString().replaceFirst('FormatException: ', ''));
                         }
@@ -309,158 +497,217 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _showSettingsSheet() {
     HapticFeedback.lightImpact();
     final ghCtrl = TextEditingController();
+    String? aiUsageText;
+
     showCupertinoModalPopup<void>(
       context: context,
-      builder: (ctx) {
-        final p = PrismPalette.of(ctx);
-        return Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-          child: Container(
-            padding: EdgeInsets.fromLTRB(18, 12, 18, MediaQuery.of(ctx).padding.bottom + 24),
-            decoration: BoxDecoration(
-              color: p.canvas,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: p.border,
-                      borderRadius: BorderRadius.circular(999),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final p = PrismPalette.of(ctx);
+          if (aiUsageText == null) {
+            aiUsageText = '查询中...';
+            widget.api.getAiUsage().then((res) {
+              if (ctx.mounted) {
+                setSheetState(() {
+                  aiUsageText = '今日剩余 ${res['remaining']} / ${res['limit']} 次';
+                });
+              }
+            }).catchError((_) {
+              if (ctx.mounted) setSheetState(() => aiUsageText = '离线');
+            });
+          }
+
+          return Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            child: Container(
+              padding: EdgeInsets.fromLTRB(18, 12, 18, MediaQuery.of(ctx).padding.bottom + 24),
+              decoration: BoxDecoration(
+                color: p.canvas,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: p.border,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                // Account card
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: p.surface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: p.border, width: 0.7),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: p.border, width: 0.7),
+                    ),
+                    child: Row(
+                      children: [
+                        const PrismLogo(size: 40),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.user.displayName,
+                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.textPrimary),
+                              ),
+                              Text(
+                                widget.user.email ?? '未绑定邮箱',
+                                style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  child: Row(
-                    children: [
-                      const PrismLogo(size: 40),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                  const SizedBox(height: 12),
+                  // AI auto-tag backfill card
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: p.border, width: 0.7),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(CupertinoIcons.sparkles, size: 20, color: p.accent),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Workers AI 自动归类',
+                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.textPrimary),
+                              ),
+                              Text(
+                                aiUsageText ?? '',
+                                style: TextStyle(fontSize: 11.5, color: p.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                        CupertinoButton(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                          color: p.accentSoft,
+                          borderRadius: BorderRadius.circular(10),
+                          onPressed: () async {
+                            try {
+                              final res = await widget.api.triggerAiBackfill();
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              if (mounted) {
+                                PrismToast.show(context, '已排队补全 ${res['queued']} 条书签 AI 标签');
+                              }
+                              Future<void>.delayed(const Duration(seconds: 4), _triggerSync);
+                            } catch (e) {
+                              if (mounted) PrismToast.show(context, '操作失败：$e');
+                            }
+                          },
+                          child: Text(
+                            '补全旧书签',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.accent),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: p.border, width: 0.7),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '导入 GitHub Stars',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.textPrimary),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
                           children: [
-                            Text(
-                              widget.user.displayName,
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                color: p.textPrimary,
+                            Expanded(
+                              child: CupertinoTextField(
+                                controller: ghCtrl,
+                                placeholder: 'GitHub 用户名',
+                                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+                                decoration: BoxDecoration(
+                                  color: p.surfaceSecondary,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                style: TextStyle(fontSize: 14, color: p.textPrimary),
                               ),
                             ),
-                            Text(
-                              widget.user.email ?? '未绑定邮箱',
-                              style: TextStyle(fontSize: 12.5, color: p.textSecondary),
+                            const SizedBox(width: 8),
+                            CupertinoButton(
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                              color: p.accent,
+                              borderRadius: BorderRadius.circular(10),
+                              onPressed: () async {
+                                final u = ghCtrl.text.trim();
+                                if (u.isEmpty) return;
+                                try {
+                                  final res = await widget.api.importGitHubStars(u);
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                  _triggerSync();
+                                  if (mounted) {
+                                    PrismToast.show(context, '已导入 ${res['imported']} 个仓库');
+                                  }
+                                } catch (e) {
+                                  if (mounted) PrismToast.show(context, '导入失败：$e');
+                                }
+                              },
+                              child: const Text(
+                                '导入',
+                                style: TextStyle(fontSize: 13.5, color: CupertinoColors.white),
+                              ),
                             ),
                           ],
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 14),
-                // GitHub stars import card
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
+                  const SizedBox(height: 12),
+                  CupertinoButton(
                     color: p.surface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: p.border, width: 0.7),
+                    borderRadius: BorderRadius.circular(14),
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await widget.auth.signOut();
+                      widget.db.clearAllUserData();
+                      widget.onSignedOut();
+                    },
+                    child: Text(
+                      '退出登录',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.danger),
+                    ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '导入 GitHub Stars',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: CupertinoTextField(
-                              controller: ghCtrl,
-                              placeholder: 'GitHub 用户名',
-                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-                              decoration: BoxDecoration(
-                                color: p.surfaceSecondary,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              style: TextStyle(fontSize: 14, color: p.textPrimary),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          CupertinoButton(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-                            color: p.accent,
-                            borderRadius: BorderRadius.circular(10),
-                            onPressed: () async {
-                              final u = ghCtrl.text.trim();
-                              if (u.isEmpty) return;
-                              try {
-                                final res = await widget.api.importGitHubStars(u);
-                                if (ctx.mounted) Navigator.pop(ctx);
-                                _triggerSync();
-                                if (mounted) {
-                                  PrismToast.show(context, '已导入 ${res['imported']} 个仓库');
-                                }
-                              } catch (e) {
-                                if (mounted) PrismToast.show(context, '导入失败：$e');
-                              }
-                            },
-                            child: const Text(
-                              '导入',
-                              style: TextStyle(fontSize: 13.5, color: CupertinoColors.white),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-                CupertinoButton(
-                  color: p.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    await widget.auth.signOut();
-                    widget.db.clearAllUserData();
-                    widget.onSignedOut();
-                  },
-                  child: Text(
-                    '退出登录',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.danger),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
   Widget _buildFloatingTabBar(PrismPalette p) {
     final items = [
-      ('unread', '稍后读', CupertinoIcons.tray, CupertinoIcons.tray_fill),
       ('all', '全部', CupertinoIcons.square_stack, CupertinoIcons.square_stack_fill),
+      ('collections', '合集', CupertinoIcons.rectangle_stack, CupertinoIcons.rectangle_stack_fill),
       ('starred', '星标', CupertinoIcons.star, CupertinoIcons.star_fill),
     ];
 
@@ -499,11 +746,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             onTap: () {
                               HapticFeedback.selectionClick();
                               setState(() {
-                                _selectedCollection = null;
+                                _activeCollection = null;
                                 _selectedTag = null;
                                 _selectedLang = null;
                                 _onlyGitHub = false;
-                                _view = key;
+                                _tab = key;
                               });
                               _reloadLocal();
                             },
@@ -511,24 +758,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               duration: const Duration(milliseconds: 220),
                               curve: Curves.easeOutCubic,
                               decoration: BoxDecoration(
-                                color: _view == key ? p.accentSoft : const Color(0x00000000),
+                                color: _tab == key ? p.accentSoft : const Color(0x00000000),
                                 borderRadius: BorderRadius.circular(999),
                               ),
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Icon(
-                                    _view == key ? activeIcon : icon,
+                                    _tab == key ? activeIcon : icon,
                                     size: 19,
-                                    color: _view == key ? p.accent : p.textSecondary,
+                                    color: _tab == key ? p.accent : p.textSecondary,
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
                                     label,
                                     style: TextStyle(
                                       fontSize: 10.5,
-                                      fontWeight: _view == key ? FontWeight.w600 : FontWeight.w500,
-                                      color: _view == key ? p.accent : p.textSecondary,
+                                      fontWeight: _tab == key ? FontWeight.w600 : FontWeight.w500,
+                                      color: _tab == key ? p.accent : p.textSecondary,
                                     ),
                                   ),
                                 ],
@@ -543,9 +790,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           ),
           const SizedBox(width: 10),
-          // Crisp circular Prism capture button
           GestureDetector(
-            onTap: _showQuickSaveSheet,
+            onTap: _tab == 'collections' && _activeCollection == null
+                ? _showNewCollectionSheet
+                : _showQuickSaveSheet,
             child: Container(
               width: 58,
               height: 58,
@@ -568,403 +816,229 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildListSlivers(PrismPalette p, {required bool wide}) {
+  Widget _buildHeader(PrismPalette p, {required bool wide}) {
     final topPad = MediaQuery.of(context).padding.top;
-    return Column(
-      children: [
-        // Single-row pinned frosted header — title & icons strictly vertically aligned
-        ClipRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              padding: EdgeInsets.fromLTRB(18, topPad + 6, 12, 8),
-              decoration: BoxDecoration(
-                color: p.canvas.withValues(alpha: 0.88),
-              ),
-              child: SizedBox(
-                height: 40,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _viewTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.55,
-                          color: p.textPrimary,
-                        ),
-                      ),
+    final showBack = _activeCollection != null || _selectedTag != null;
+
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: Container(
+          padding: EdgeInsets.fromLTRB(showBack ? 8 : 18, topPad + 6, 12, 8),
+          decoration: BoxDecoration(color: p.canvas.withValues(alpha: 0.88)),
+          child: SizedBox(
+            height: 40,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (showBack)
+                  CupertinoButton(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: const Size(34, 34),
+                    onPressed: () {
+                      setState(() {
+                        _activeCollection = null;
+                        _selectedTag = null;
+                      });
+                      _reloadLocal();
+                    },
+                    child: Icon(CupertinoIcons.chevron_left, size: 22, color: p.textPrimary),
+                  ),
+                Expanded(
+                  child: Text(
+                    _headerTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.55,
+                      color: p.textPrimary,
                     ),
-                    CupertinoButton(
-                      padding: const EdgeInsets.symmetric(horizontal: 7),
-                      minimumSize: const Size(34, 34),
-                      onPressed: _cycleDisplayMode,
-                      child: Icon(_displayModeIcon, size: 19, color: p.textSecondary),
-                    ),
-                    CupertinoButton(
-                      padding: const EdgeInsets.symmetric(horizontal: 7),
-                      minimumSize: const Size(34, 34),
-                      onPressed: _triggerSync,
-                      child: _syncing
-                          ? const CupertinoActivityIndicator(radius: 8)
-                          : Icon(CupertinoIcons.arrow_2_circlepath, size: 19, color: p.textSecondary),
-                    ),
-                    CupertinoButton(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      minimumSize: const Size(34, 34),
-                      onPressed: wide ? _showQuickSaveSheet : _showSettingsSheet,
-                      child: Icon(
-                        wide ? CupertinoIcons.add_circled : CupertinoIcons.person_crop_circle,
-                        size: 22,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                if (_tab != 'collections' || _activeCollection != null)
+                  CupertinoButton(
+                    padding: const EdgeInsets.symmetric(horizontal: 7),
+                    minimumSize: const Size(34, 34),
+                    onPressed: _cycleDisplayMode,
+                    child: Icon(_displayModeIcon, size: 19, color: p.textSecondary),
+                  ),
+                if (_tab == 'collections' && _activeCollection == null)
+                  CupertinoButton(
+                    padding: const EdgeInsets.symmetric(horizontal: 7),
+                    minimumSize: const Size(34, 34),
+                    onPressed: _showNewCollectionSheet,
+                    child: Icon(CupertinoIcons.plus_circle, size: 20, color: p.textSecondary),
+                  ),
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: 7),
+                  minimumSize: const Size(34, 34),
+                  onPressed: _triggerSync,
+                  child: _syncing
+                      ? const CupertinoActivityIndicator(radius: 8)
+                      : Icon(CupertinoIcons.arrow_2_circlepath, size: 19, color: p.textSecondary),
+                ),
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: const Size(34, 34),
+                  onPressed: wide ? _showQuickSaveSheet : _showSettingsSheet,
+                  child: Icon(
+                    wide ? CupertinoIcons.add_circled : CupertinoIcons.person_crop_circle,
+                    size: 22,
+                    color: p.textPrimary,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildCollectionsView(PrismPalette p, {required bool wide}) {
+    return Column(
+      children: [
+        _buildHeader(p, wide: wide),
         Expanded(
           child: CustomScrollView(
             physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
             slivers: [
               CupertinoSliverRefreshControl(onRefresh: _triggerSync),
-
-        // Search field + contextual pills
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Column(
-              children: [
-                CupertinoSearchTextField(
-                  controller: _searchCtrl,
-                  placeholder: '搜索标题、备注、README',
-                  backgroundColor: p.surfaceSecondary,
-                  style: TextStyle(color: p.textPrimary, fontSize: 15),
-                  onChanged: (v) {
-                    setState(() => _query = v);
-                    _reloadLocal();
-                  },
-                ),
-                if (_clipboardUrl != null) ...[
-                  const SizedBox(height: 10),
-                  GestureDetector(
-                    onTap: () => _showQuickSaveSheet(prefill: _clipboardUrl),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: p.accentSoft,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: p.accent.withValues(alpha: 0.25), width: 0.7),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(CupertinoIcons.link, size: 16, color: p.accent),
-                          const SizedBox(width: 9),
-                          Expanded(
-                            child: Text(
-                              _clipboardUrl!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                color: p.accent,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '收藏',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: p.accent,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-                if (_view == 'all' || _view == 'github' || _onlyGitHub) ...[
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    height: 32,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
+              if (_collections.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(28, 0, 28, 100),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        _FilterPill(
-                          label: '全部',
-                          selected: !_onlyGitHub && _view != 'github' && _selectedLang == null,
-                          p: p,
-                          onTap: () {
-                            setState(() {
-                              _onlyGitHub = false;
-                              _selectedLang = null;
-                              if (_view == 'github') _view = 'all';
-                            });
-                            _reloadLocal();
-                          },
+                        const PrismLogo(size: 52),
+                        const SizedBox(height: 16),
+                        Text(
+                          '还没有合集',
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.textPrimary),
                         ),
-                        _FilterPill(
-                          label: 'GitHub',
-                          selected: (_onlyGitHub || _view == 'github') && _selectedLang == null,
-                          p: p,
-                          onTap: () {
-                            setState(() {
-                              _onlyGitHub = true;
-                              _selectedLang = null;
-                            });
-                            _reloadLocal();
-                          },
+                        const SizedBox(height: 6),
+                        Text(
+                          '一键创建常用自动合集，AI 打标后书签会自动归入',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 13.5, color: p.textSecondary),
                         ),
-                        if (_onlyGitHub || _view == 'github') ...[
-                          for (final facet in _languages)
-                            _FilterPill(
-                              label: '${facet.language} ${facet.count}',
-                              selected: _selectedLang == facet.language,
-                              p: p,
-                              onTap: () {
-                                setState(() {
-                                  _onlyGitHub = true;
-                                  _selectedLang = facet.language;
-                                });
-                                _reloadLocal();
-                              },
-                            ),
-                          _FilterPill(
-                            label: _sort == 'stars' ? '★ 最多' : '最新',
-                            selected: _sort == 'stars',
-                            p: p,
-                            onTap: () {
-                              setState(() => _sort = _sort == 'stars' ? 'created' : 'stars');
-                              _reloadLocal();
-                            },
+                        const SizedBox(height: 18),
+                        CupertinoButton(
+                          color: p.accent,
+                          borderRadius: BorderRadius.circular(14),
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+                          onPressed: _createPresetCollections,
+                          child: const Text(
+                            '一键生成推荐合集',
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: CupertinoColors.white),
                           ),
-                        ],
+                        ),
+                        const SizedBox(height: 8),
+                        CupertinoButton(
+                          onPressed: _showNewCollectionSheet,
+                          child: Text('自定义新建', style: TextStyle(fontSize: 13.5, color: p.accent)),
+                        ),
                       ],
                     ),
                   ),
-                ],
-              ],
-            ),
-          ),
-        ),
-
-        if (_bookmarks.isEmpty)
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 100),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const PrismLogo(size: 52),
-                  const SizedBox(height: 16),
-                  Text(
-                    '这里还空着',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                      color: p.textPrimary,
+                )
+              else
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    8,
+                    16,
+                    wide ? 28 : MediaQuery.of(context).padding.bottom + 96,
+                  ),
+                  sliver: SliverGrid(
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                      childAspectRatio: 1.55,
                     ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    '点右下角 + 粘贴链接，或从其他 App 分享过来',
-                    style: TextStyle(fontSize: 13.5, color: p.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-          )
-        else if (_displayMode == 'grid')
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              6,
-              16,
-              wide ? 28 : MediaQuery.of(context).padding.bottom + 96,
-            ),
-            sliver: SliverGrid(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: wide ? 2 : 2,
-                crossAxisSpacing: 10,
-                mainAxisSpacing: 10,
-                childAspectRatio: 1.04,
-              ),
-              delegate: SliverChildBuilderDelegate(
-                (_, idx) {
-                  final bm = _bookmarks[idx];
-                  return BookmarkGridTile(
-                    bookmark: bm,
-                    isSelected: wide && _selectedBookmark?.id == bm.id,
-                    onTap: () {
-                      if (wide) {
-                        setState(() => _selectedBookmark = bm);
-                      } else {
-                        Navigator.of(context).push(
-                          CupertinoPageRoute<void>(
-                            builder: (_) => ReaderPane(
-                              bookmark: bm,
-                              db: widget.db,
-                              api: widget.api,
-                              onUpdated: (u) {
-                                widget.db.updateBookmarkLocal(u);
+                    delegate: SliverChildBuilderDelegate(
+                      (_, idx) {
+                        final col = _collections[idx];
+                        return CupertinoContextMenu(
+                          enableHapticFeedback: true,
+                          actions: [
+                            CupertinoContextMenuAction(
+                              isDestructiveAction: true,
+                              trailingIcon: CupertinoIcons.trash,
+                              onPressed: () {
+                                Navigator.of(context, rootNavigator: true).pop();
+                                widget.db.deleteCollectionLocal(col.id);
                                 _reloadLocal();
+                                _triggerSync();
                               },
+                              child: const Text('删除合集'),
+                            ),
+                          ],
+                          child: GestureDetector(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                _activeCollection = col;
+                                _query = '';
+                                _searchCtrl.clear();
+                              });
+                              _reloadLocal();
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: p.surface,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(color: p.border, width: 0.7),
+                                boxShadow: [
+                                  BoxShadow(color: p.shadow, blurRadius: 10, offset: const Offset(0, 3)),
+                                ],
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(col.icon?.isNotEmpty == true ? col.icon! : '🗂️', style: const TextStyle(fontSize: 22)),
+                                      const Spacer(),
+                                      Text(
+                                        '${col.count}',
+                                        style: TextStyle(
+                                          fontSize: 20,
+                                          fontWeight: FontWeight.w700,
+                                          color: p.textSecondary,
+                                          letterSpacing: -0.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Text(
+                                    col.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.textPrimary,
+                                      letterSpacing: -0.25,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         );
-                      }
-                    },
-                    onToggleStar: () {
-                      widget.db.updateBookmarkLocal(bm.copyWith(isStarred: !bm.isStarred));
-                      _reloadLocal();
-                      _triggerSync();
-                      PrismToast.show(context, bm.isStarred ? '已取消星标' : '已加星标');
-                    },
-                    onToggleRead: () {
-                      widget.db.updateBookmarkLocal(bm.copyWith(isUnread: !bm.isUnread));
-                      _reloadLocal();
-                      _triggerSync();
-                    },
-                    onDelete: () {
-                      widget.db.deleteBookmarkLocal(bm.id);
-                      if (_selectedBookmark?.id == bm.id) _selectedBookmark = null;
-                      _reloadLocal();
-                      _triggerSync();
-                      PrismToast.show(context, '已删除');
-                    },
-                    onCopyUrl: () => PrismToast.show(context, '已复制链接', icon: CupertinoIcons.doc_on_doc),
-                  );
-                },
-                childCount: _bookmarks.length,
-              ),
-            ),
-          )
-        else
-          SliverPadding(
-            padding: EdgeInsets.only(
-              top: 4,
-              bottom: wide ? 28 : MediaQuery.of(context).padding.bottom + 96,
-            ),
-            sliver: SliverList(
-              delegate: SliverChildBuilderDelegate(
-                (_, idx) {
-                  final bm = _bookmarks[idx];
-                  final isFirst = idx == 0;
-                  final isLast = idx == _bookmarks.length - 1;
-                  final isList = _displayMode == 'list';
-                  final swipeRadius = isList
-                      ? BorderRadius.vertical(
-                          top: Radius.circular(isFirst ? 16 : 0),
-                          bottom: Radius.circular(isLast ? 16 : 0),
-                        )
-                      : BorderRadius.circular(18);
-                  return Dismissible(
-                    key: ValueKey('${bm.id}_$_displayMode'),
-                    background: Container(
-                      margin: EdgeInsets.symmetric(horizontal: 16, vertical: isList ? 0 : 5),
-                      decoration: BoxDecoration(
-                        color: p.success,
-                        borderRadius: swipeRadius,
-                      ),
-                      alignment: Alignment.centerLeft,
-                      padding: const EdgeInsets.only(left: 22),
-                      child: const Icon(CupertinoIcons.checkmark_alt, color: CupertinoColors.white),
+                      },
+                      childCount: _collections.length,
                     ),
-                    secondaryBackground: Container(
-                      margin: EdgeInsets.symmetric(horizontal: 16, vertical: isList ? 0 : 5),
-                      decoration: BoxDecoration(
-                        color: p.danger,
-                        borderRadius: swipeRadius,
-                      ),
-                      alignment: Alignment.centerRight,
-                      padding: const EdgeInsets.only(right: 22),
-                      child: const Icon(CupertinoIcons.trash, color: CupertinoColors.white),
-                    ),
-                    confirmDismiss: (direction) async {
-                      HapticFeedback.lightImpact();
-                      if (direction == DismissDirection.startToEnd) {
-                        widget.db.updateBookmarkLocal(bm.copyWith(isUnread: !bm.isUnread));
-                        _reloadLocal();
-                        _triggerSync();
-                        PrismToast.show(context, bm.isUnread ? '已标为已读' : '已放回稍后读');
-                        return false;
-                      }
-                      return true;
-                    },
-                    onDismissed: (_) {
-                      widget.db.deleteBookmarkLocal(bm.id);
-                      _reloadLocal();
-                      _triggerSync();
-                      PrismToast.show(context, '已删除', icon: CupertinoIcons.trash);
-                    },
-                    child: BookmarkCardWidget(
-                      bookmark: bm,
-                      compact: isList,
-                      isFirst: isFirst,
-                      isLast: isLast,
-                      isSelected: wide && _selectedBookmark?.id == bm.id,
-                      onTap: () {
-                        if (wide) {
-                          setState(() => _selectedBookmark = bm);
-                        } else {
-                          Navigator.of(context).push(
-                            CupertinoPageRoute<void>(
-                              builder: (_) => ReaderPane(
-                                bookmark: bm,
-                                db: widget.db,
-                                api: widget.api,
-                                onUpdated: (u) {
-                                  widget.db.updateBookmarkLocal(u);
-                                  _reloadLocal();
-                                },
-                              ),
-                            ),
-                          );
-                        }
-                      },
-                      onToggleStar: () {
-                        widget.db.updateBookmarkLocal(bm.copyWith(isStarred: !bm.isStarred));
-                        _reloadLocal();
-                        _triggerSync();
-                        PrismToast.show(context, bm.isStarred ? '已取消星标' : '已加星标');
-                      },
-                      onToggleRead: () {
-                        widget.db.updateBookmarkLocal(bm.copyWith(isUnread: !bm.isUnread));
-                        _reloadLocal();
-                        _triggerSync();
-                      },
-                      onDelete: () {
-                        widget.db.deleteBookmarkLocal(bm.id);
-                        if (_selectedBookmark?.id == bm.id) _selectedBookmark = null;
-                        _reloadLocal();
-                        _triggerSync();
-                        PrismToast.show(context, '已删除');
-                      },
-                      onCopyUrl: () => PrismToast.show(context, '已复制链接', icon: CupertinoIcons.doc_on_doc),
-                      onTapTag: (t) {
-                        setState(() {
-                          _view = 'all';
-                          _selectedTag = t;
-                        });
-                        _reloadLocal();
-                      },
-                    ),
-                  );
-                },
-                childCount: _bookmarks.length,
-              ),
-            ),
-          ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -972,13 +1046,283 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Widget _buildBookmarkFeed(PrismPalette p, {required bool wide}) {
+    return Column(
+      children: [
+        _buildHeader(p, wide: wide),
+        Expanded(
+          child: CustomScrollView(
+            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+            slivers: [
+              CupertinoSliverRefreshControl(onRefresh: _triggerSync),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Column(
+                    children: [
+                      CupertinoSearchTextField(
+                        controller: _searchCtrl,
+                        placeholder: '试试搜「tts 文章」或「ai 项目」',
+                        backgroundColor: p.surfaceSecondary,
+                        style: TextStyle(color: p.textPrimary, fontSize: 15),
+                        onChanged: (v) {
+                          setState(() => _query = v);
+                          _reloadLocal();
+                        },
+                      ),
+                      if (_clipboardUrl != null) ...[
+                        const SizedBox(height: 10),
+                        GestureDetector(
+                          onTap: () => _showQuickSaveSheet(prefill: _clipboardUrl),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: p.accentSoft,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: p.accent.withValues(alpha: 0.25), width: 0.7),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(CupertinoIcons.link, size: 16, color: p.accent),
+                                const SizedBox(width: 9),
+                                Expanded(
+                                  child: Text(
+                                    _clipboardUrl!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.accent),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text('收藏', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: p.accent)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (_tab == 'all' && _activeCollection == null) ...[
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          height: 32,
+                          child: ListView(
+                            scrollDirection: Axis.horizontal,
+                            children: [
+                              _FilterPill(
+                                label: '全部',
+                                selected: !_onlyGitHub && _selectedLang == null,
+                                p: p,
+                                onTap: () {
+                                  setState(() {
+                                    _onlyGitHub = false;
+                                    _selectedLang = null;
+                                  });
+                                  _reloadLocal();
+                                },
+                              ),
+                              _FilterPill(
+                                label: 'GitHub',
+                                selected: _onlyGitHub && _selectedLang == null,
+                                p: p,
+                                onTap: () {
+                                  setState(() {
+                                    _onlyGitHub = true;
+                                    _selectedLang = null;
+                                  });
+                                  _reloadLocal();
+                                },
+                              ),
+                              if (_onlyGitHub) ...[
+                                for (final facet in _languages)
+                                  _FilterPill(
+                                    label: '${facet.language} ${facet.count}',
+                                    selected: _selectedLang == facet.language,
+                                    p: p,
+                                    onTap: () {
+                                      setState(() => _selectedLang = facet.language);
+                                      _reloadLocal();
+                                    },
+                                  ),
+                                _FilterPill(
+                                  label: _sort == 'stars' ? '★ 最多' : '最新',
+                                  selected: _sort == 'stars',
+                                  p: p,
+                                  onTap: () {
+                                    setState(() => _sort = _sort == 'stars' ? 'created' : 'stars');
+                                    _reloadLocal();
+                                  },
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              if (_bookmarks.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 100),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const PrismLogo(size: 52),
+                        const SizedBox(height: 16),
+                        Text('这里还空着', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.textPrimary)),
+                        const SizedBox(height: 5),
+                        Text('点右下角 + 粘贴链接，或从其他 App 分享过来', style: TextStyle(fontSize: 13.5, color: p.textSecondary)),
+                      ],
+                    ),
+                  ),
+                )
+              else if (_displayMode == 'grid')
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    6,
+                    16,
+                    wide ? 28 : MediaQuery.of(context).padding.bottom + 96,
+                  ),
+                  sliver: SliverGrid(
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                      childAspectRatio: 1.04,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (_, idx) {
+                        final bm = _bookmarks[idx];
+                        return BookmarkGridTile(
+                          bookmark: bm,
+                          isSelected: wide && _selectedBookmark?.id == bm.id,
+                          onTap: () => _openBookmark(bm, wide: wide),
+                          onToggleStar: () => _toggleStar(bm),
+                          onToggleRead: () {},
+                          onDelete: () => _deleteBookmark(bm),
+                          onCopyUrl: () => PrismToast.show(context, '已复制链接', icon: CupertinoIcons.doc_on_doc),
+                        );
+                      },
+                      childCount: _bookmarks.length,
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: EdgeInsets.only(
+                    top: 4,
+                    bottom: wide ? 28 : MediaQuery.of(context).padding.bottom + 96,
+                  ),
+                  sliver: SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (_, idx) {
+                        final bm = _bookmarks[idx];
+                        final isFirst = idx == 0;
+                        final isLast = idx == _bookmarks.length - 1;
+                        final isList = _displayMode == 'list';
+                        final swipeRadius = isList
+                            ? BorderRadius.vertical(
+                                top: Radius.circular(isFirst ? 16 : 0),
+                                bottom: Radius.circular(isLast ? 16 : 0),
+                              )
+                            : BorderRadius.circular(18);
+                        return Dismissible(
+                          key: ValueKey('${bm.id}_$_displayMode'),
+                          background: Container(
+                            margin: EdgeInsets.symmetric(horizontal: 16, vertical: isList ? 0 : 5),
+                            decoration: BoxDecoration(color: p.star, borderRadius: swipeRadius),
+                            alignment: Alignment.centerLeft,
+                            padding: const EdgeInsets.only(left: 22),
+                            child: const Icon(CupertinoIcons.star_fill, color: CupertinoColors.white),
+                          ),
+                          secondaryBackground: Container(
+                            margin: EdgeInsets.symmetric(horizontal: 16, vertical: isList ? 0 : 5),
+                            decoration: BoxDecoration(color: p.danger, borderRadius: swipeRadius),
+                            alignment: Alignment.centerRight,
+                            padding: const EdgeInsets.only(right: 22),
+                            child: const Icon(CupertinoIcons.trash, color: CupertinoColors.white),
+                          ),
+                          confirmDismiss: (direction) async {
+                            HapticFeedback.lightImpact();
+                            if (direction == DismissDirection.startToEnd) {
+                              _toggleStar(bm);
+                              return false;
+                            }
+                            return true;
+                          },
+                          onDismissed: (_) => _deleteBookmark(bm),
+                          child: BookmarkCardWidget(
+                            bookmark: bm,
+                            compact: isList,
+                            isFirst: isFirst,
+                            isLast: isLast,
+                            isSelected: wide && _selectedBookmark?.id == bm.id,
+                            onTap: () => _openBookmark(bm, wide: wide),
+                            onToggleStar: () => _toggleStar(bm),
+                            onToggleRead: () {},
+                            onDelete: () => _deleteBookmark(bm),
+                            onCopyUrl: () => PrismToast.show(context, '已复制链接', icon: CupertinoIcons.doc_on_doc),
+                            onTapTag: (t) {
+                              setState(() {
+                                _activeCollection = null;
+                                _selectedTag = t;
+                              });
+                              _reloadLocal();
+                            },
+                          ),
+                        );
+                      },
+                      childCount: _bookmarks.length,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _openBookmark(Bookmark bm, {required bool wide}) {
+    if (wide) {
+      setState(() => _selectedBookmark = bm);
+    } else {
+      Navigator.of(context).push(
+        CupertinoPageRoute<void>(
+          builder: (_) => ReaderPane(
+            bookmark: bm,
+            db: widget.db,
+            api: widget.api,
+            onUpdated: (u) {
+              widget.db.updateBookmarkLocal(u);
+              _reloadLocal();
+            },
+          ),
+        ),
+      );
+    }
+  }
+
+  void _toggleStar(Bookmark bm) {
+    widget.db.updateBookmarkLocal(bm.copyWith(isStarred: !bm.isStarred));
+    _reloadLocal();
+    _triggerSync();
+  }
+
+  void _deleteBookmark(Bookmark bm) {
+    widget.db.deleteBookmarkLocal(bm.id);
+    if (_selectedBookmark?.id == bm.id) _selectedBookmark = null;
+    _reloadLocal();
+    _triggerSync();
+  }
+
   Widget _buildDesktopSidebar(PrismPalette p) {
     final views = [
-      ('unread', '稍后读', CupertinoIcons.tray),
-      ('all', '全部书签', CupertinoIcons.square_stack),
-      ('starred', '星标常用', CupertinoIcons.star),
-      ('github', 'GitHub', CupertinoIcons.chevron_left_slash_chevron_right),
-      ('untagged', '待整理', CupertinoIcons.tag),
+      ('all', '全部', CupertinoIcons.square_stack),
+      ('collections', '合集', CupertinoIcons.rectangle_stack),
+      ('starred', '星标', CupertinoIcons.star),
     ];
 
     return Container(
@@ -1008,10 +1352,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     GestureDetector(
                       onTap: () {
                         setState(() {
-                          _view = key;
-                          _selectedCollection = null;
+                          _tab = key;
+                          _activeCollection = null;
                           _selectedTag = null;
-                          _selectedLang = null;
+                          _onlyGitHub = false;
                         });
                         _reloadLocal();
                       },
@@ -1019,25 +1363,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                         margin: const EdgeInsets.only(bottom: 2),
                         decoration: BoxDecoration(
-                          color: _view == key && _selectedCollection == null
-                              ? p.accentSoft
-                              : const Color(0x00000000),
+                          color: _tab == key && _activeCollection == null ? p.accentSoft : const Color(0x00000000),
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Row(
                           children: [
-                            Icon(
-                              icon,
-                              size: 16,
-                              color: _view == key ? p.accent : p.textSecondary,
-                            ),
+                            Icon(icon, size: 16, color: _tab == key ? p.accent : p.textSecondary),
                             const SizedBox(width: 10),
                             Text(
                               label,
                               style: TextStyle(
                                 fontSize: 14,
-                                fontWeight: _view == key ? FontWeight.w600 : FontWeight.w500,
-                                color: _view == key ? p.accent : p.textPrimary,
+                                fontWeight: _tab == key ? FontWeight.w600 : FontWeight.w500,
+                                color: _tab == key ? p.accent : p.textPrimary,
                               ),
                             ),
                           ],
@@ -1076,6 +1414,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final p = PrismPalette.of(context);
     final wide = MediaQuery.of(context).size.width >= 780;
+    final bodyContent = (_tab == 'collections' && _activeCollection == null)
+        ? _buildCollectionsView(p, wide: wide)
+        : _buildBookmarkFeed(p, wide: wide);
 
     if (wide) {
       return CupertinoPageScaffold(
@@ -1083,10 +1424,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         child: Row(
           children: [
             _buildDesktopSidebar(p),
-            SizedBox(
-              width: 390,
-              child: _buildListSlivers(p, wide: true),
-            ),
+            SizedBox(width: 390, child: bodyContent),
             Expanded(
               child: Container(
                 decoration: BoxDecoration(
@@ -1106,10 +1444,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         },
                       )
                     : Center(
-                        child: Text(
-                          '选择一条书签以离线阅读',
-                          style: TextStyle(fontSize: 14, color: p.textTertiary),
-                        ),
+                        child: Text('选择一条书签以离线阅读', style: TextStyle(fontSize: 14, color: p.textTertiary)),
                       ),
               ),
             ),
@@ -1122,7 +1457,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       backgroundColor: p.canvas,
       child: Stack(
         children: [
-          _buildListSlivers(p, wide: false),
+          bodyContent,
           _buildFloatingTabBar(p),
         ],
       ),
@@ -1154,10 +1489,7 @@ class _FilterPill extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? p.textPrimary : p.surface,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected ? p.textPrimary : p.border,
-            width: 0.7,
-          ),
+          border: Border.all(color: selected ? p.textPrimary : p.border, width: 0.7),
         ),
         child: Text(
           label,

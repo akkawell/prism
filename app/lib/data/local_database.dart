@@ -32,6 +32,8 @@ class LocalDatabase {
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         icon TEXT,
+        color TEXT,
+        rule_json TEXT,
         sort_order INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
         server_updated_at INTEGER NOT NULL DEFAULT 0,
@@ -48,6 +50,9 @@ class LocalDatabase {
         title TEXT NOT NULL DEFAULT '',
         description TEXT NOT NULL DEFAULT '',
         note TEXT NOT NULL DEFAULT '',
+        ai_summary TEXT NOT NULL DEFAULT '',
+        ai_tags_json TEXT NOT NULL DEFAULT '[]',
+        ai_status TEXT NOT NULL DEFAULT 'none',
         collection_id TEXT,
         tags_json TEXT NOT NULL DEFAULT '[]',
         meta_json TEXT NOT NULL DEFAULT '{}',
@@ -100,6 +105,19 @@ class LocalDatabase {
         value TEXT NOT NULL
       );
     ''');
+
+    // Safe additive V2 migrations for existing local SQLite databases
+    for (final alter in const [
+      'ALTER TABLE collections ADD COLUMN color TEXT',
+      'ALTER TABLE collections ADD COLUMN rule_json TEXT',
+      "ALTER TABLE bookmarks ADD COLUMN ai_summary TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE bookmarks ADD COLUMN ai_tags_json TEXT NOT NULL DEFAULT '[]'",
+      "ALTER TABLE bookmarks ADD COLUMN ai_status TEXT NOT NULL DEFAULT 'none'",
+    ]) {
+      try {
+        _db.execute(alter);
+      } catch (_) {}
+    }
   }
 
   // --- Key-Value Metadata ---
@@ -144,7 +162,8 @@ class LocalDatabase {
       );
       excerpt = rows.isNotEmpty ? (rows.first['snapshot_excerpt'] as String? ?? '') : '';
     }
-    final tagsText = [...bm.tags, ...bm.githubTopics].join(' ');
+    final tagsText = [...bm.tags, ...bm.aiTags, ...bm.githubTopics].join(' ');
+    final descText = [bm.description, bm.aiSummary].where((s) => s.isNotEmpty).join(' ');
     _db.execute('DELETE FROM bookmarks_fts WHERE bookmark_id = ?', [bm.id]);
     _db.execute(
       'INSERT INTO bookmarks_fts (bookmark_id, title, description, note, domain, tags_text, snapshot_excerpt) '
@@ -152,7 +171,7 @@ class LocalDatabase {
       [
         bm.id,
         prepareFtsText(bm.title),
-        prepareFtsText(bm.description),
+        prepareFtsText(descText),
         prepareFtsText(bm.note),
         prepareFtsText(bm.domain),
         prepareFtsText(tagsText),
@@ -260,10 +279,11 @@ class LocalDatabase {
       '''
       INSERT INTO bookmarks (
         id, url, raw_url, url_hash, domain, type, title, description, note,
+        ai_summary, ai_tags_json, ai_status,
         collection_id, tags_json, meta_json, favicon_url, cover_url,
         snapshot_format, has_snapshot, is_unread, is_starred, is_archived,
         meta_status, created_at, server_updated_at, deleted_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         url = excluded.url,
         raw_url = excluded.raw_url,
@@ -273,6 +293,9 @@ class LocalDatabase {
         title = excluded.title,
         description = excluded.description,
         note = excluded.note,
+        ai_summary = excluded.ai_summary,
+        ai_tags_json = excluded.ai_tags_json,
+        ai_status = excluded.ai_status,
         collection_id = excluded.collection_id,
         tags_json = excluded.tags_json,
         meta_json = excluded.meta_json,
@@ -297,6 +320,9 @@ class LocalDatabase {
         bm.title,
         bm.description,
         bm.note,
+        bm.aiSummary,
+        jsonEncode(bm.aiTags),
+        bm.aiStatus,
         bm.collectionId,
         jsonEncode(bm.tags),
         jsonEncode(bm.meta),
@@ -365,16 +391,28 @@ class LocalDatabase {
       for (final col in collections) {
         _db.execute(
           '''
-          INSERT INTO collections (id, name, icon, sort_order, created_at, server_updated_at, deleted_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO collections (id, name, icon, color, rule_json, sort_order, created_at, server_updated_at, deleted_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             icon = excluded.icon,
+            color = excluded.color,
+            rule_json = excluded.rule_json,
             sort_order = excluded.sort_order,
             server_updated_at = excluded.server_updated_at,
             deleted_at = excluded.deleted_at
           ''',
-          [col.id, col.name, col.icon, col.sortOrder, col.createdAt, col.serverUpdatedAt, col.deletedAt],
+          [
+            col.id,
+            col.name,
+            col.icon,
+            col.color,
+            col.rule != null ? jsonEncode(col.rule!.toJson()) : null,
+            col.sortOrder,
+            col.createdAt,
+            col.serverUpdatedAt,
+            col.deletedAt,
+          ],
         );
       }
 
@@ -428,11 +466,81 @@ class LocalDatabase {
     }
   }
 
+  CollectionItem saveCollectionLocal({
+    String? id,
+    required String name,
+    String? icon,
+    String? color,
+    CollectionRule? rule,
+  }) {
+    final col = CollectionItem(
+      id: id ?? uuidv7(),
+      name: name.trim(),
+      icon: icon,
+      color: color,
+      rule: (rule != null && !rule.isEmpty) ? rule : null,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    _db.execute(
+      '''
+      INSERT INTO collections (id, name, icon, color, rule_json, sort_order, created_at, server_updated_at, deleted_at)
+      VALUES (?, ?, ?, ?, ?, 0, ?, 0, NULL)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        icon = excluded.icon,
+        color = excluded.color,
+        rule_json = excluded.rule_json,
+        deleted_at = NULL
+      ''',
+      [
+        col.id,
+        col.name,
+        col.icon,
+        col.color,
+        col.rule != null ? jsonEncode(col.rule!.toJson()) : null,
+        col.createdAt,
+      ],
+    );
+    enqueueMutation(
+      entityType: 'collection',
+      entityId: col.id,
+      action: 'upsert',
+      payload: col.toSyncMutation(action: 'upsert'),
+    );
+    return col;
+  }
+
+  void deleteCollectionLocal(String id) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _db.execute('UPDATE collections SET deleted_at = ? WHERE id = ?', [now, id]);
+    enqueueMutation(
+      entityType: 'collection',
+      entityId: id,
+      action: 'delete',
+      payload: {'id': id, 'action': 'delete'},
+    );
+  }
+
+  bool _matchesRule(Bookmark bm, CollectionRule rule) {
+    if (rule.types.isNotEmpty && !rule.types.contains(bm.type)) return false;
+    if (rule.excludeArchived && bm.githubArchived) return false;
+    if (rule.languages.isNotEmpty) {
+      final lang = (bm.githubLanguage ?? '').toLowerCase();
+      if (!rule.languages.any((l) => l.toLowerCase() == lang)) return false;
+    }
+    if (rule.tags.isNotEmpty) {
+      final all = {...bm.allTags, ...bm.githubTopics}.map((t) => t.toLowerCase()).toSet();
+      if (!rule.tags.any((t) => all.contains(t.toLowerCase()))) return false;
+    }
+    return true;
+  }
+
   // --- Instant Local Queries ---
   List<Bookmark> queryBookmarks({
     String view = 'all',
     String query = '',
     String? collectionId,
+    CollectionRule? rule,
     String? tag,
     String? githubLanguage,
     String sort = 'created',
@@ -444,8 +552,14 @@ class LocalDatabase {
     var fromClause = 'FROM bookmarks b';
     var orderBy = 'b.created_at DESC';
 
-    final ftsQuery = toSafeFtsQuery(query);
-    if (query.trim().isNotEmpty && ftsQuery.isNotEmpty) {
+    final intent = parseSearchIntent(query);
+    if (intent.types != null && intent.types!.isNotEmpty) {
+      where.add('b.type IN (${List.filled(intent.types!.length, '?').join(',')})');
+      args.addAll(intent.types!);
+    }
+
+    final ftsQuery = toSafeFtsQuery(intent.query);
+    if (intent.query.trim().isNotEmpty && ftsQuery.isNotEmpty) {
       fromClause = 'FROM bookmarks_fts JOIN bookmarks b ON b.id = bookmarks_fts.bookmark_id';
       where.add('bookmarks_fts MATCH ?');
       args.add(ftsQuery);
@@ -463,16 +577,17 @@ class LocalDatabase {
         where.add("b.type LIKE 'github_%'");
         break;
       case 'untagged':
-        where.add("(b.tags_json = '[]' OR b.tags_json = '')");
+        where.add("(b.tags_json = '[]' OR b.tags_json = '') AND (b.ai_tags_json = '[]' OR b.ai_tags_json = '')");
         break;
     }
 
-    if (collectionId != null && collectionId.isNotEmpty) {
+    if (collectionId != null && collectionId.isNotEmpty && (rule == null || rule.isEmpty)) {
       where.add('b.collection_id = ?');
       args.add(collectionId);
     }
     if (tag != null && tag.isNotEmpty) {
-      where.add('b.tags_json LIKE ?');
+      where.add('(b.tags_json LIKE ? OR b.ai_tags_json LIKE ?)');
+      args.add('%"$tag"%');
       args.add('%"$tag"%');
     }
     if (githubLanguage != null && githubLanguage.isNotEmpty) {
@@ -491,7 +606,11 @@ class LocalDatabase {
       'SELECT b.* $fromClause WHERE ${where.join(' AND ')} ORDER BY $orderBy LIMIT ?',
       args,
     );
-    return rows.map((r) => Bookmark.fromJson(r)).toList();
+    var results = rows.map((r) => Bookmark.fromJson(r)).toList();
+    if (rule != null && !rule.isEmpty) {
+      results = results.where((bm) => _matchesRule(bm, rule)).toList();
+    }
+    return results;
   }
 
   List<LanguageFacet> getGitHubLanguages() {
@@ -511,15 +630,32 @@ class LocalDatabase {
   }
 
   List<CollectionItem> listCollections() {
-    final rows = _db.select('''
-      SELECT c.*, COUNT(b.id) AS count
-      FROM collections c
-      LEFT JOIN bookmarks b ON b.collection_id = c.id AND b.deleted_at IS NULL
-      WHERE c.deleted_at IS NULL
-      GROUP BY c.id
-      ORDER BY c.sort_order ASC, c.name ASC
-    ''');
-    return rows.map((r) => CollectionItem.fromJson(r)).toList();
+    final colRows = _db.select(
+      'SELECT * FROM collections WHERE deleted_at IS NULL ORDER BY sort_order ASC, name ASC',
+    );
+    final allBms = _db
+        .select('SELECT * FROM bookmarks WHERE deleted_at IS NULL')
+        .map((r) => Bookmark.fromJson(r))
+        .toList();
+
+    return colRows.map((r) {
+      final col = CollectionItem.fromJson(r);
+      final count = col.isSmart
+          ? allBms.where((bm) => _matchesRule(bm, col.rule!)).length
+          : allBms.where((bm) => bm.collectionId == col.id).length;
+      return CollectionItem(
+        id: col.id,
+        name: col.name,
+        icon: col.icon,
+        color: col.color,
+        rule: col.rule,
+        sortOrder: col.sortOrder,
+        count: count,
+        createdAt: col.createdAt,
+        serverUpdatedAt: col.serverUpdatedAt,
+        deletedAt: col.deletedAt,
+      );
+    }).toList();
   }
 
   void clearAllUserData() {

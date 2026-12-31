@@ -126,7 +126,7 @@ class BookmarkCardWidget extends StatelessWidget {
       if (bookmark.type == 'github_repo' && bookmark.githubStars != null)
         '★ ${_formatStars(bookmark.githubStars!)}',
       if (bookmark.githubArchived) 'Archived',
-      if (bookmark.tags.isNotEmpty) '#${bookmark.tags.first}',
+      if (bookmark.allTags.isNotEmpty) '#${bookmark.allTags.first}',
     ];
 
     return Container(
@@ -188,13 +188,6 @@ class BookmarkCardWidget extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(right: 5),
               child: Icon(CupertinoIcons.star_fill, size: 13, color: p.star),
-            ),
-          if (bookmark.isUnread)
-            Container(
-              width: 6,
-              height: 6,
-              margin: const EdgeInsets.only(right: 4),
-              decoration: BoxDecoration(color: p.accent, shape: BoxShape.circle),
             ),
           Icon(CupertinoIcons.chevron_right, size: 13, color: p.textTertiary),
         ],
@@ -310,17 +303,10 @@ class BookmarkCardWidget extends StatelessWidget {
                   padding: const EdgeInsets.only(right: 5),
                   child: Icon(CupertinoIcons.star_fill, size: 13, color: p.star),
                 ),
-              if (bookmark.isUnread)
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(color: p.accent, shape: BoxShape.circle),
-                )
-              else
-                Text(
-                  _formatRelative(bookmark.createdAt),
-                  style: TextStyle(fontSize: 11, color: p.textTertiary),
-                ),
+              Text(
+                _formatRelative(bookmark.createdAt),
+                style: TextStyle(fontSize: 11, color: p.textTertiary),
+              ),
             ],
           ),
           const SizedBox(height: 9),
@@ -345,10 +331,10 @@ class BookmarkCardWidget extends StatelessWidget {
                         color: p.textPrimary,
                       ),
                     ),
-                    if (bookmark.description.isNotEmpty) ...[
+                    if (bookmark.displaySummary.isNotEmpty) ...[
                       const SizedBox(height: 5),
                       Text(
-                        bookmark.description,
+                        bookmark.displaySummary,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -463,8 +449,8 @@ class BookmarkCardWidget extends StatelessWidget {
             ),
           ],
 
-          // Tier 3: Ultra-quiet metadata line (GitHub stats + tags)
-          if (bookmark.type == 'github_repo' || bookmark.tags.isNotEmpty || bookmark.hasSnapshot) ...[
+          // Tier 3: Ultra-quiet metadata line (GitHub stats + merged tags)
+          if (bookmark.type == 'github_repo' || bookmark.allTags.isNotEmpty || bookmark.hasSnapshot) ...[
             const SizedBox(height: 10),
             Wrap(
               spacing: 10,
@@ -524,7 +510,7 @@ class BookmarkCardWidget extends StatelessWidget {
                       color: p.success,
                     ),
                   ),
-                for (final tag in bookmark.tags.take(3))
+                for (final tag in bookmark.allTags.take(4))
                   GestureDetector(
                     onTap: onTapTag != null ? () => onTapTag!(tag) : null,
                     child: Text(
@@ -555,14 +541,6 @@ class BookmarkCardWidget extends StatelessWidget {
       child: CupertinoContextMenu(
         enableHapticFeedback: true,
         actions: [
-          CupertinoContextMenuAction(
-            trailingIcon: bookmark.isUnread ? CupertinoIcons.checkmark_circle : CupertinoIcons.tray,
-            onPressed: () {
-              Navigator.of(context, rootNavigator: true).pop();
-              onToggleRead();
-            },
-            child: Text(bookmark.isUnread ? '标为已读' : '放回稍后读'),
-          ),
           CupertinoContextMenuAction(
             trailingIcon: bookmark.isStarred ? CupertinoIcons.star_slash : CupertinoIcons.star,
             onPressed: () {
@@ -690,14 +668,6 @@ class BookmarkGridTile extends StatelessWidget {
       enableHapticFeedback: true,
       actions: [
         CupertinoContextMenuAction(
-          trailingIcon: bookmark.isUnread ? CupertinoIcons.checkmark_circle : CupertinoIcons.tray,
-          onPressed: () {
-            Navigator.of(context, rootNavigator: true).pop();
-            onToggleRead();
-          },
-          child: Text(bookmark.isUnread ? '标为已读' : '放回稍后读'),
-        ),
-        CupertinoContextMenuAction(
           trailingIcon: bookmark.isStarred ? CupertinoIcons.star_slash : CupertinoIcons.star,
           onPressed: () {
             Navigator.of(context, rootNavigator: true).pop();
@@ -786,12 +756,6 @@ class BookmarkGridTile extends StatelessWidget {
                       padding: const EdgeInsets.only(right: 4),
                       child: Icon(CupertinoIcons.star_fill, size: 13, color: p.star),
                     ),
-                  if (bookmark.isUnread)
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(color: p.accent, shape: BoxShape.circle),
-                    ),
                 ],
               ),
               const SizedBox(height: 11),
@@ -809,10 +773,10 @@ class BookmarkGridTile extends StatelessWidget {
                   color: p.textPrimary,
                 ),
               ),
-              if (bookmark.description.isNotEmpty) ...[
+              if (bookmark.displaySummary.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text(
-                  bookmark.description,
+                  bookmark.displaySummary,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

@@ -1,4 +1,4 @@
-import { enrichBookmarkById } from '../adapters/enricher';
+import { enrichBookmarkById, runAiClassifyForBookmark } from '../adapters/enricher';
 import type { Env } from '../env';
 import { nextUserServerTimestamp } from '../utils/clock';
 import { safeJsonParse } from '../utils/tags';
@@ -96,10 +96,29 @@ export async function refreshStaleGitHubRepos(env: Env, limit = 20): Promise<num
   return updatedCount;
 }
 
+export async function processPendingAiClassification(env: Env, batchSize = 10): Promise<number> {
+  const rows = await env.DB.prepare(
+    `SELECT id FROM bookmarks
+     WHERE deleted_at IS NULL AND ai_status = 'pending'
+     ORDER BY created_at DESC
+     LIMIT ?`
+  )
+    .bind(batchSize)
+    .all<{ id: string }>();
+
+  let count = 0;
+  for (const row of rows.results) {
+    await runAiClassifyForBookmark(env, row.id);
+    count++;
+  }
+  return count;
+}
+
 export async function handleScheduled(controller: ScheduledController, env: Env): Promise<void> {
   if (controller.cron === '0 3 * * SUN') {
     await refreshStaleGitHubRepos(env, env.GITHUB_TOKEN ? 40 : 10);
   } else {
-    await processQueuedBookmarks(env, 15);
+    await processQueuedBookmarks(env, 12);
+    await processPendingAiClassification(env, 8);
   }
 }

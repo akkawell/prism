@@ -35,12 +35,19 @@ export function SettingsModal({
   const [importingGh, setImportingGh] = useState(false);
   const [htmlMsg, setHtmlMsg] = useState('');
   const [importingHtml, setImportingHtml] = useState(false);
+  const [aiUsage, setAiUsage] = useState<{ used: number; limit: number; remaining: number; model: string } | null>(null);
+  const [aiMsg, setAiMsg] = useState('');
+  const [backfilling, setBackfilling] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     api
       .getSessions()
       .then((res) => setSessions(res.sessions))
+      .catch(() => {});
+    api
+      .getAiUsage()
+      .then((res) => setAiUsage(res))
       .catch(() => {});
   }, [open]);
 
@@ -84,6 +91,20 @@ export function SettingsModal({
     setSessions((prev) => prev.filter((s) => s.id !== id));
   };
 
+  const handleAiBackfill = async () => {
+    setBackfilling(true);
+    setAiMsg('');
+    try {
+      const res = await api.triggerAiBackfill();
+      setAiMsg(`已排队补全 ${res.queued} 条历史书签（立即处理前 ${res.immediate} 条），稍后刷新查看。`);
+      onDataChanged();
+    } catch (err) {
+      setAiMsg(err instanceof Error ? err.message : '操作失败');
+    } finally {
+      setBackfilling(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
       <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
@@ -99,6 +120,29 @@ export function SettingsModal({
         </div>
 
         <div className="space-y-6 p-6 text-sm">
+          {/* Workers AI Auto-Tagging */}
+          <section className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="font-semibold text-slate-900">Workers AI 自动归类与中文摘要</div>
+                <div className="mt-0.5 text-xs text-slate-600">
+                  {aiUsage
+                    ? `今日剩余 ${aiUsage.remaining} / ${aiUsage.limit} 次 · 模型 ${aiUsage.model}`
+                    : '自动提取中文摘要并复用已有标签词表'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleAiBackfill}
+                disabled={backfilling}
+                className="shrink-0 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {backfilling ? '排队中...' : '补全旧书签'}
+              </button>
+            </div>
+            {aiMsg && <p className="mt-2 text-xs text-indigo-700">{aiMsg}</p>}
+          </section>
+
           {/* Bookmarklet */}
           <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
             <div className="flex items-center gap-2 font-semibold text-slate-900">

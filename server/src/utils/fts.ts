@@ -80,10 +80,17 @@ export async function upsertBookmarkFts(
     domain: string;
     tags: string[];
     topics?: string[];
+    aiTags?: string[];
+    aiSummary?: string;
     snapshotExcerpt?: string;
   }
 ): Promise<void> {
-  const tagsText = [...params.tags, ...(params.topics ?? [])].join(' ');
+  const tagsText = [
+    ...params.tags,
+    ...(params.aiTags ?? []),
+    ...(params.topics ?? []),
+  ].join(' ');
+  const descText = [params.description, params.aiSummary ?? ''].filter(Boolean).join(' ');
   let excerpt = params.snapshotExcerpt;
 
   // Preserve previously indexed snapshot excerpt when callers update metadata/tags/notes only
@@ -107,7 +114,7 @@ export async function upsertBookmarkFts(
         params.userId,
         params.bookmarkId,
         prepareFtsText(params.title),
-        prepareFtsText(params.description),
+        prepareFtsText(descText),
         prepareFtsText(params.note),
         prepareFtsText(params.domain),
         prepareFtsText(tagsText),

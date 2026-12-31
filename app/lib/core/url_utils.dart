@@ -273,3 +273,45 @@ String toSafeFtsQuery(String raw) {
   }
   return clauses.toSet().take(12).join(' ');
 }
+
+class ParsedSearchIntent {
+  const ParsedSearchIntent({required this.query, this.types});
+  final String query;
+  final List<String>? types;
+}
+
+const _articleKw = {'文章', '博客', '教程', 'article', 'articles', 'blog', 'post'};
+const _githubKw = {'项目', '开源', '仓库', '库', 'repo', 'repos', 'project', 'projects', 'github'};
+const _codeKw = {'代码', '源码', 'code', 'snippet'};
+const _issueKw = {'issue', 'pr', 'pull'};
+
+ParsedSearchIntent parseSearchIntent(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return const ParsedSearchIntent(query: '');
+  final tokens = trimmed.split(RegExp(r'\s+'));
+  if (tokens.length < 2) return ParsedSearchIntent(query: trimmed);
+
+  List<String>? types;
+  final kept = <String>[];
+  for (final token in tokens) {
+    final lower = token.toLowerCase();
+    if (types == null && _articleKw.contains(lower)) {
+      types = const ['article'];
+      continue;
+    }
+    if (types == null && _githubKw.contains(lower)) {
+      types = const ['github_repo', 'github_code', 'github_issue', 'github_gist'];
+      continue;
+    }
+    if (types == null && _codeKw.contains(lower)) {
+      types = const ['github_code', 'github_gist'];
+      continue;
+    }
+    if (types == null && _issueKw.contains(lower)) {
+      types = const ['github_issue'];
+      continue;
+    }
+    kept.add(token);
+  }
+  return ParsedSearchIntent(query: kept.join(' ').trim(), types: types);
+}

@@ -1,3 +1,4 @@
+import { classifyBookmarkWithAi } from '../ai/classifier';
 import type { Env } from '../env';
 import { nextUserServerTimestamp } from '../utils/clock';
 import { upsertBookmarkFts } from '../utils/fts';
@@ -56,9 +57,36 @@ async function cacheFaviconToR2(env: Env, domain: string, faviconUrl: string): P
   }
 }
 
-export async function enrichBookmarkById(env: Env, bookmarkId: string): Promise<EnrichResult | null> {
+export async function loadUserTagVocab(env: Env, userId: string): Promise<string[]> {
+  const [manualRows, aiRows] = await Promise.all([
+    env.DB.prepare(
+      `SELECT name FROM tags WHERE user_id = ? AND deleted_at IS NULL ORDER BY server_updated_at DESC LIMIT 60`
+    )
+      .bind(userId)
+      .all<{ name: string }>(),
+    env.DB.prepare(
+      `SELECT ai_tags_json FROM bookmarks WHERE user_id = ? AND deleted_at IS NULL AND ai_tags_json != '[]' ORDER BY created_at DESC LIMIT 50`
+    )
+      .bind(userId)
+      .all<{ ai_tags_json: string }>(),
+  ]);
+
+  const set = new Set<string>();
+  for (const r of manualRows.results) set.add(r.name);
+  for (const r of aiRows.results) {
+    for (const t of safeJsonParse<string[]>(r.ai_tags_json, [])) set.add(t);
+  }
+  return Array.from(set).slice(0, 80);
+}
+
+export async function runAiClassifyForBookmark(
+  env: Env,
+  bookmarkId: string,
+  opts?: { excerpt?: string; topics?: string[]; force?: boolean }
+): Promise<{ summary: string; tags: string[]; status: string } | null> {
   const row = await env.DB.prepare(
-    `SELECT id, user_id, url, domain, type, title, description, note, tags_json, meta_json, deleted_at
+    `SELECT id, user_id, url, url_hash, domain, type, title, description, note,
+            tags_json, meta_json, ai_summary, ai_tags_json, ai_status, deleted_at
      FROM bookmarks WHERE id = ?`
   )
     .bind(bookmarkId)
@@ -66,6 +94,7 @@ export async function enrichBookmarkById(env: Env, bookmarkId: string): Promise<
       id: string;
       user_id: string;
       url: string;
+      url_hash: string;
       domain: string;
       type: string;
       title: string;
@@ -73,6 +102,95 @@ export async function enrichBookmarkById(env: Env, bookmarkId: string): Promise<
       note: string;
       tags_json: string;
       meta_json: string;
+      ai_summary: string;
+      ai_tags_json: string;
+      ai_status: string;
+      deleted_at: number | null;
+    }>();
+
+  if (!row || row.deleted_at !== null) return null;
+  if (!opts?.force && row.ai_status === 'ok') {
+    return {
+      summary: row.ai_summary,
+      tags: safeJsonParse<string[]>(row.ai_tags_json, []),
+      status: 'ok',
+    };
+  }
+
+  const existingVocab = await loadUserTagVocab(env, row.user_id);
+  const meta = safeJsonParse<Record<string, unknown>>(row.meta_json, {});
+  const topics = opts?.topics ?? (Array.isArray(meta.topics) ? (meta.topics as string[]) : []);
+
+  const aiRes = await classifyBookmarkWithAi(env, {
+    userId: row.user_id,
+    urlHash: row.url_hash,
+    url: row.url,
+    type: row.type,
+    title: row.title,
+    description: row.description,
+    excerpt: opts?.excerpt ?? '',
+    topics,
+    existingVocab,
+  });
+
+  const serverUpdatedAt = await nextUserServerTimestamp(env.DB, row.user_id);
+  await env.DB.prepare(
+    `UPDATE bookmarks
+     SET ai_summary = CASE WHEN ? != '' THEN ? ELSE ai_summary END,
+         ai_tags_json = CASE WHEN ? != '[]' THEN ? ELSE ai_tags_json END,
+         ai_status = ?,
+         server_updated_at = ?
+     WHERE id = ? AND user_id = ?`
+  )
+    .bind(
+      aiRes.summary,
+      aiRes.summary,
+      JSON.stringify(aiRes.tags),
+      JSON.stringify(aiRes.tags),
+      aiRes.status,
+      serverUpdatedAt,
+      row.id,
+      row.user_id
+    )
+    .run();
+
+  const manualTags = safeJsonParse<string[]>(row.tags_json, []);
+  await upsertBookmarkFts(env.DB, {
+    userId: row.user_id,
+    bookmarkId: row.id,
+    title: row.title,
+    description: row.description,
+    note: row.note,
+    domain: row.domain,
+    tags: manualTags,
+    aiTags: aiRes.tags,
+    aiSummary: aiRes.summary,
+    topics,
+    snapshotExcerpt: opts?.excerpt,
+  });
+
+  return { summary: aiRes.summary, tags: aiRes.tags, status: aiRes.status };
+}
+
+export async function enrichBookmarkById(env: Env, bookmarkId: string): Promise<EnrichResult | null> {
+  const row = await env.DB.prepare(
+    `SELECT id, user_id, url, url_hash, domain, type, title, description, note, tags_json, meta_json, ai_status, deleted_at
+     FROM bookmarks WHERE id = ?`
+  )
+    .bind(bookmarkId)
+    .first<{
+      id: string;
+      user_id: string;
+      url: string;
+      url_hash: string;
+      domain: string;
+      type: string;
+      title: string;
+      description: string;
+      note: string;
+      tags_json: string;
+      meta_json: string;
+      ai_status: string;
       deleted_at: number | null;
     }>();
 
@@ -160,6 +278,7 @@ export async function enrichBookmarkById(env: Env, bookmarkId: string): Promise<
     .run();
 
   const tags = safeJsonParse<string[]>(row.tags_json, []);
+  const topics = result.suggestedTopics ?? (Array.isArray(mergedMeta.topics) ? (mergedMeta.topics as string[]) : []);
   await upsertBookmarkFts(env.DB, {
     userId: row.user_id,
     bookmarkId: row.id,
@@ -168,9 +287,17 @@ export async function enrichBookmarkById(env: Env, bookmarkId: string): Promise<
     note: row.note,
     domain: row.domain,
     tags,
-    topics: result.suggestedTopics ?? (Array.isArray(mergedMeta.topics) ? (mergedMeta.topics as string[]) : []),
+    topics,
     snapshotExcerpt: result.snapshotExcerpt ?? '',
   });
+
+  // Run AI summary & topic tagging once for newly enriched bookmarks (cache + daily quota protected)
+  if (row.ai_status !== 'ok') {
+    await runAiClassifyForBookmark(env, row.id, {
+      excerpt: result.snapshotExcerpt ?? '',
+      topics,
+    });
+  }
 
   return result;
 }

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { handleScheduled } from './cron/scheduled';
 import type { AppEnv, Env } from './env';
+import aiRoutes from './routes/ai';
 import authRoutes from './routes/auth';
 import bookmarkRoutes from './routes/bookmarks';
 import collectionRoutes from './routes/collections';
@@ -27,6 +28,7 @@ app.get('/api/health', (c) => {
   return c.json({ ok: true, service: 'prism-server', time: Date.now() });
 });
 
+app.route('/api/ai', aiRoutes);
 app.route('/api/auth', authRoutes);
 app.route('/api/bookmarks', bookmarkRoutes);
 app.route('/api/collections', collectionRoutes);

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 
 import 'data/local_database.dart';
 import 'models/bookmark.dart';
@@ -7,6 +7,7 @@ import 'services/auth_service.dart';
 import 'services/sync_service.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/screens/login_screen.dart';
+import 'ui/theme/prism_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -62,17 +63,11 @@ class _PrismAppState extends State<PrismApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    final brightness = MediaQuery.platformBrightnessOf(context);
+    return CupertinoApp(
       title: 'Prism',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF0F172A),
-          brightness: Brightness.light,
-        ),
-        scaffoldBackgroundColor: const Color(0xFFF8FAFC),
-      ),
+      theme: buildPrismCupertinoTheme(brightness),
       home: _user == null
           ? LoginScreen(
               api: widget.api,

@@ -1,10 +1,12 @@
 import 'package:app/models/bookmark.dart';
+import 'package:app/ui/theme/prism_theme.dart';
 import 'package:app/ui/widgets/bookmark_card.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('renders GitHub repo card with stars, language, and Archived badge', (tester) async {
+  testWidgets('renders GitHub repo card with stars, language, and Archived badge in Cupertino theme',
+      (tester) async {
     final bm = Bookmark(
       id: '1',
       url: 'https://github.com/honojs/hono',
@@ -14,6 +16,7 @@ void main() {
       description: 'Ultrafast Web framework for Cloudflare Workers',
       tags: const ['cloudflare'],
       meta: const {
+        'owner': 'honojs',
         'language': 'TypeScript',
         'languageColor': '#3178c6',
         'stars': 23450,
@@ -26,14 +29,17 @@ void main() {
     );
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: BookmarkCardWidget(
-            bookmark: bm,
-            onTap: () {},
-            onToggleStar: () {},
-            onToggleRead: () {},
-            onDelete: () {},
+      CupertinoApp(
+        theme: buildPrismCupertinoTheme(Brightness.light),
+        home: CupertinoPageScaffold(
+          child: Center(
+            child: BookmarkCardWidget(
+              bookmark: bm,
+              onTap: () {},
+              onToggleStar: () {},
+              onToggleRead: () {},
+              onDelete: () {},
+            ),
           ),
         ),
       ),

@@ -359,31 +359,42 @@ export default function App() {
 
   if (!user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
-        <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
-              <BookmarkIcon className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-lg font-bold text-slate-900">Prism</h1>
-              <p className="text-xs text-slate-500">Cloudflare 驱动的个人书签与 GitHub 库</p>
-            </div>
-          </div>
+      <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f5f5f7] p-6">
+        <div
+          className="pointer-events-none absolute -top-32 left-1/2 h-[460px] w-[760px] -translate-x-1/2 rounded-full opacity-60 blur-3xl"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(129,140,248,0.28) 0%, rgba(56,189,248,0.14) 45%, rgba(244,114,182,0) 75%)',
+          }}
+        />
+        <div className="relative w-full max-w-sm rounded-3xl border border-[#e5e5ea] bg-white/90 p-9 text-center shadow-[0_12px_40px_rgba(0,0,0,0.06)] backdrop-blur-xl">
+          <img
+            src="/apple-touch-icon.png"
+            alt="Prism"
+            className="mx-auto h-16 w-16 rounded-[18px] shadow-[0_8px_24px_rgba(79,70,229,0.28)]"
+          />
+          <h1 className="mt-5 text-3xl font-bold tracking-tight text-[#111114]">Prism</h1>
+          <p className="mt-1.5 text-sm text-[#5a5a66]">光影之间，留存一切值得读的页面</p>
+          <div
+            className="mx-auto mt-4 h-[2.5px] w-12 rounded-full"
+            style={{
+              background: 'linear-gradient(90deg, #38bdf8, #818cf8, #f472b6)',
+            }}
+          />
 
-          <div className="mt-6 space-y-2.5">
+          <div className="mt-8 space-y-2.5">
             {authConfig?.googleClientIds.length ? (
               <div className="min-h-[44px]">
                 <div ref={googleBtnRef} className="flex justify-center" />
                 {!googleReady && (
-                  <p className="py-2 text-center text-xs text-slate-400">正在加载 Google 登录...</p>
+                  <p className="py-2 text-center text-xs text-[#8e8e98]">正在加载 Google 登录...</p>
                 )}
               </div>
             ) : (
               <button
                 type="button"
                 disabled
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-medium text-slate-700 disabled:cursor-not-allowed disabled:opacity-45"
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#e5e5ea] bg-white py-3 text-sm font-medium text-[#5a5a66] disabled:opacity-45"
               >
                 通过 Google 登录
               </button>
@@ -393,26 +404,17 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleAppleLogin}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800"
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#111114] py-3 text-sm font-medium text-white transition hover:bg-black"
               >
                 通过 Apple 登录
               </button>
-            ) : (
-              <button
-                type="button"
-                disabled
-                title="待配置 Apple Services ID"
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-2.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                通过 Apple 登录（待配置）
-              </button>
-            )}
+            ) : null}
 
             {authConfig?.devLoginEnabled && (
               <button
                 type="button"
                 onClick={handleDevLogin}
-                className="mt-2 w-full rounded-xl bg-blue-600 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700"
+                className="mt-2 w-full rounded-2xl bg-indigo-600 py-3 text-sm font-medium text-white transition hover:bg-indigo-700"
               >
                 开发模式一键登录
               </button>
@@ -420,6 +422,7 @@ export default function App() {
 
             {authError && <p className="text-center text-xs text-rose-600">{authError}</p>}
           </div>
+          <p className="mt-6 text-[11px] text-[#8e8e98]">数据安全存储于 Cloudflare D1 & R2</p>
         </div>
       </div>
     );
@@ -448,12 +451,14 @@ export default function App() {
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-white">
-      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-4">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-white">
-            <BookmarkIcon className="h-4 w-4" />
-          </div>
-          <span className="font-bold tracking-tight text-slate-900">Prism</span>
+      <div className="flex items-center justify-between border-b border-[#ececef] px-4 py-4">
+        <div className="flex items-center gap-2.5">
+          <img
+            src="/apple-touch-icon.png"
+            alt="Prism"
+            className="h-7 w-7 rounded-lg shadow-xs"
+          />
+          <span className="font-bold tracking-tight text-[#111114]">Prism</span>
         </div>
         <button
           type="button"
@@ -583,7 +588,7 @@ export default function App() {
   );
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
+    <div className="flex min-h-screen bg-[#f5f5f7]">
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 border-r border-slate-200 lg:block">
         {sidebarContent}
